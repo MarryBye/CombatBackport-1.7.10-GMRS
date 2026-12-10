@@ -14,7 +14,7 @@
 		"screenshots": [],
 		"parent": "",
 		"requiredMods": ["gtnhlib", "hodgepodge", "angelica", "lwjgl3ify"],
-		"dependencies": ["backhand", "NotEnoughItems", "TConstruct", "etfuturum"],
+		"dependencies": ["backhand", "NotEnoughItems", "TConstruct", "etfuturum", "configui"],
 		"dependants": [],
 		"useDependencyInformation": false
 	}]

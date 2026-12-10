@@ -324,10 +324,39 @@ public class Config {
     }
 
     public static void saveConfig() {
-        if (configuration != null) {
-            configuration.get("client", "attackIndicatorMode", attackIndicatorMode.name())
-                .set(attackIndicatorMode.name());
-            configuration.save();
+        if (configuration == null) {
+            return;
         }
+
+        configuration.get("client", "attackIndicatorMode", attackIndicatorMode.name())
+            .set(attackIndicatorMode.name());
+        configuration.get("client", "enableItemReequipAnimation", true, "Enable item re-equip animation.")
+            .set(enableItemReequipAnimation);
+
+        configuration.get("combat", "enableAttackCooldown", true, "Enable attack cooldown.")
+            .set(enableAttackCooldown);
+        configuration.get("combat", "enableSweepAttack", true, "Enable sweep attacks.")
+            .set(enableSweepAttack);
+        configuration.get("combat", "enableDamageScaling", true, "Enable damage scaling.")
+            .set(enableDamageScaling);
+        configuration.get("combat", "enableKnockbackScaling", true, "Enable knockback scaling.")
+            .set(enableKnockbackScaling);
+        configuration.get("combat", "enableShield", true, "Enable shields.")
+            .set(enableShield);
+        configuration.get("combat", "disableSwordBlocking", true, "Disable sword blocking.")
+            .set(disableSwordBlocking);
+        configuration.get("combat", "enableModernHungerRegen", true, "Enable modern hunger regeneration.")
+            .set(enableModernHungerRegen);
+        configuration.get("combat", "fastRegenTickInterval", 10, "Fast regeneration interval.")
+            .set(fastRegenTickInterval);
+        configuration.get("combat", "normalRegenTickInterval", 80, "Normal regeneration interval.")
+            .set(normalRegenTickInterval);
+
+        configuration.get("enchantments", "enableSweepingEdgeEnchantment", true, "Enable Sweeping Edge.")
+            .set(enableSweepingEdgeEnchantment);
+        configuration.get("enchantments", "enableMendingEnchantment", true, "Enable Mending.")
+            .set(enableMendingEnchantment);
+
+        configuration.save();
     }
 }
