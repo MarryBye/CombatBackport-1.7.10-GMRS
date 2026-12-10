@@ -6,7 +6,7 @@
 		"description": "Backport of modern Minecraft combat mechanics to 1.7.10.",
 		"version": "${modVersion}",
 		"mcversion": "${minecraftVersion}",
-		"url": "https://github.com/marrybye/combat-backport",
+		"url": "https://github.com/MarryBye/CombatBackport-1.7.10-GMRS",
 		"updateUrl": "",
 		"authorList": ["MarryBye + Gemini AI"],
 		"credits": "MarryBye, Gemini AI, GTNH Team",
