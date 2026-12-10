@@ -34,5 +34,14 @@
  * For more details, see https://docs.gradle.org/8.0.1/userguide/java_library_plugin.html#sec:java_library_configurations_graph
  */
 dependencies {
-    compileOnly(fileTree(dir: "libs", include: ["*.jar"]))
+    // Required GTNH runtime stack.
+    api("com.github.GTNewHorizons:GTNHLib:0.12.17:dev")
+    devOnlyNonPublishable("com.github.GTNewHorizons:Hodgepodge:2.8.23:dev")
+    devOnlyNonPublishable("com.github.GTNewHorizons:Angelica:2.2.52:dev")
+    devOnlyNonPublishable("com.github.GTNewHorizons:lwjgl3ify:3.1.1:dev")
+
+    // Optional integrations, guarded at runtime.
+    compileOnly("com.github.GTNewHorizons:TinkersConstruct:1.15.8-GTNH:dev")
+    compileOnly("com.github.GTNewHorizons:Backhand:1.9.0:dev")
+    devOnlyNonPublishable("com.github.GTNewHorizons:NotEnoughItems:2.9.29-GTNH:dev")
 }
