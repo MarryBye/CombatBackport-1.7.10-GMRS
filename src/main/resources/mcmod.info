@@ -13,8 +13,8 @@
 		"logoFile": "logo.png",
 		"screenshots": [],
 		"parent": "",
-		"requiredMods": ["gtnhlib", "hodgepodge", "angelica", "lwjgl3ify"],
-		"dependencies": ["backhand", "NotEnoughItems", "TConstruct", "etfuturum", "configui"],
+		"requiredMods": ["gtnhlib", "hodgepodge", "angelica", "lwjgl3ify", "configui"],
+		"dependencies": ["backhand", "NotEnoughItems", "TConstruct", "etfuturum"],
 		"dependants": [],
 		"useDependencyInformation": false
 	}]
