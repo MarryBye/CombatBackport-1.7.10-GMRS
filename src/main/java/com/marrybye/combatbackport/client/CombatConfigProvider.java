@@ -126,6 +126,5 @@ public class CombatConfigProvider implements ConfigScreenProvider {
             200);
 
         builder.onSave(Config::saveConfig);
-        builder.onReset(Config::saveConfig);
     }
 }
