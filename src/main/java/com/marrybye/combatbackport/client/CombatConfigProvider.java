@@ -6,6 +6,7 @@ import com.marrybye.combatbackport.combat.AttackIndicatorMode;
 import com.marrybye.configui.api.ConfigCategory;
 import com.marrybye.configui.api.ConfigScreenBuilder;
 import com.marrybye.configui.api.ConfigScreenProvider;
+import com.marrybye.configui.ui.UiIcons;
 
 public class CombatConfigProvider implements ConfigScreenProvider {
 
@@ -21,7 +22,7 @@ public class CombatConfigProvider implements ConfigScreenProvider {
 
     @Override
     public void build(ConfigScreenBuilder builder) {
-        ConfigCategory client = builder.category("client", "config.combatbackport.category.client");
+        ConfigCategory client = builder.category("client", "config.combatbackport.category.client", UiIcons.COMPASS);
         builder.enumCycle(
             client,
             "config.combatbackport.attackIndicatorMode",
@@ -38,7 +39,8 @@ public class CombatConfigProvider implements ConfigScreenProvider {
             value -> Config.enableItemReequipAnimation = value,
             true);
 
-        ConfigCategory combat = builder.category("combat", "config.combatbackport.category.combat");
+        ConfigCategory combat = builder
+            .category("combat", "config.combatbackport.category.combat", UiIcons.DIAMOND_SWORD);
         builder.bool(
             combat,
             "config.combatbackport.enableAttackCooldown",
@@ -82,7 +84,8 @@ public class CombatConfigProvider implements ConfigScreenProvider {
             value -> Config.disableSwordBlocking = value,
             true);
 
-        ConfigCategory enchantments = builder.category("enchantments", "config.combatbackport.category.enchantments");
+        ConfigCategory enchantments = builder
+            .category("enchantments", "config.combatbackport.category.enchantments", UiIcons.BOOK_ENCHANTED);
         builder.bool(
             enchantments,
             "config.combatbackport.enableSweepingEdgeEnchantment",
@@ -98,7 +101,7 @@ public class CombatConfigProvider implements ConfigScreenProvider {
             value -> Config.enableMendingEnchantment = value,
             true);
 
-        ConfigCategory hunger = builder.category("hunger", "config.combatbackport.category.hunger");
+        ConfigCategory hunger = builder.category("hunger", "config.combatbackport.category.hunger", UiIcons.PORKCHOP);
         builder.bool(
             hunger,
             "config.combatbackport.enableModernHungerRegen",
