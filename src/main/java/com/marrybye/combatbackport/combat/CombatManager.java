@@ -39,8 +39,10 @@ public class CombatManager {
 
     /**
      * Executes the modern sweep attack around the primary target.
+     *
+     * @param charge attack strength used for the main hit, in [0.0, 1.0]; 26.4 scales the sweep damage by it
      */
-    public static void performSweepAttack(EntityPlayer player, Entity primaryTarget, ItemStack weapon) {
+    public static void performSweepAttack(EntityPlayer player, Entity primaryTarget, ItemStack weapon, float charge) {
         if (!Config.enableSweepAttack || player.worldObj.isRemote) {
             return;
         }
@@ -61,6 +63,8 @@ public class CombatManager {
                 sweepDamage += ratio * baseDamage;
             }
         }
+        // 26.4 multiplies the whole sweep damage by the attack strength scale of the main hit.
+        sweepDamage *= MathHelper.clamp_float(charge, 0.0F, 1.0F);
         int fireAspect = EnchantmentHelper.getFireAspectModifier(player);
 
         for (EntityLivingBase living : list) {
@@ -165,37 +169,60 @@ public class CombatManager {
             return null;
         }
         ItemStack itemInUse = player.getItemInUse();
-        if (itemInUse != null && itemInUse.getItem() instanceof ItemShield) {
-            return itemInUse;
+        if (itemInUse == null || !(itemInUse.getItem() instanceof ItemShield)) {
+            return null;
         }
-        return null;
+        // 26.4 shields only block after 5 ticks of use (block_delay_seconds = 0.25).
+        if (player instanceof ICombatPlayer && ((ICombatPlayer) player).getShieldBlockTicks() < 5) {
+            return null;
+        }
+        return itemInUse;
     }
 
     /**
      * Checks if the incoming damage source can be blocked by the player's shield.
+     *
+     * <p>
+     * 1.7.10 has no damage type tags, so the 26.4 {@code minecraft:bypasses_shield} tag is reconstructed from the
+     * damage sources available in this version. Everything marked {@link DamageSource#isUnblockable()} already
+     * bypasses shields (fall, drowning, starvation, magic, wither, void, fire ticks, suffocation). In addition, 26.4
+     * bypasses cactus, falling anvils/blocks and fire/lava, while explosions are fully blockable.
      */
     public static boolean canBlockDamage(EntityPlayer player, DamageSource source) {
         if (source.isUnblockable()) {
             return false;
         }
-        if (source == DamageSource.inFire || source == DamageSource.onFire || source == DamageSource.lava) {
+        if (source == DamageSource.inFire || source == DamageSource.onFire
+            || source == DamageSource.lava
+            || source == DamageSource.cactus
+            || source == DamageSource.anvil
+            || source == DamageSource.fallingBlock) {
             return false;
         }
 
-        Entity attacker = source.getSourceOfDamage() != null ? source.getSourceOfDamage() : source.getEntity();
-        if (attacker != null) {
-            Vec3 lookVec = player.getLookVec();
-            double dx = attacker.posX - player.posX;
-            double dz = attacker.posZ - player.posZ;
-            double dist = Math.sqrt(dx * dx + dz * dz);
-            if (dist > 0.0D) {
-                dx /= dist;
-                dz /= dist;
-                double dot = lookVec.xCoord * dx + lookVec.zCoord * dz;
-                return dot > 0.0D;
-            }
+        // 26.4 shields block explosions. 1.7.10 only has a source entity for player-ignited explosions, so the
+        // direction of the source entity must not be used to decide whether an explosion is blocked.
+        if (source.isExplosion()) {
+            return true;
         }
-        return true;
+
+        Entity attacker = source.getSourceOfDamage() != null ? source.getSourceOfDamage() : source.getEntity();
+        if (attacker == null) {
+            // Modern shields require a source position. Environmental damage without one is not blockable.
+            return false;
+        }
+
+        Vec3 lookVec = player.getLookVec();
+        double dx = attacker.posX - player.posX;
+        double dz = attacker.posZ - player.posZ;
+        double dist = Math.sqrt(dx * dx + dz * dz);
+        if (dist > 0.0D) {
+            dx /= dist;
+            dz /= dist;
+            double dot = lookVec.xCoord * dx + lookVec.zCoord * dz;
+            return dot > 0.0D;
+        }
+        return false;
     }
 
     /**
@@ -213,18 +240,14 @@ public class CombatManager {
             return;
         }
 
-        // Prevent repeated attacks every tick when blocking
-        if (player.hurtResistantTime > player.maxHurtResistantTime / 2.0F) {
-            event.setCanceled(true);
-            return;
-        }
-
-        // Damage shield item (1 point per blocked hit, or based on damage)
-        int shieldDmg = Math.max(1, (int) event.ammount);
-        shield.damageItem(shieldDmg, player);
-        if (shield.stackSize <= 0) {
-            player.renderBrokenItemStack(shield);
-            player.clearItemInUse();
+        // 26.4 shields take durability damage only from hits of 3 HP or more, using 1 + floor(damage).
+        if (event.ammount >= 3.0F) {
+            int shieldDmg = 1 + MathHelper.floor_float(event.ammount);
+            shield.damageItem(shieldDmg, player);
+            if (shield.stackSize <= 0) {
+                player.renderBrokenItemStack(shield);
+                player.clearItemInUse();
+            }
         }
 
         // Authentic sound effect for shield block
@@ -234,8 +257,8 @@ public class CombatManager {
             1.0F,
             0.8F + player.worldObj.rand.nextFloat() * 0.4F);
 
-        // Set hurt resistance window (20 ticks = 1 second) to match vanilla 1.9+
-        player.hurtResistantTime = player.maxHurtResistantTime;
+        // Do not touch hurtResistantTime/hurtTime here. 1.7.10 uses hurtResistantTime to blink the health bar, which
+        // looks like fake damage even though the hit is fully blocked.
 
         // Deflect projectile
         if (event.source.isProjectile() && event.source.getSourceOfDamage() != null) {
@@ -245,12 +268,13 @@ public class CombatManager {
             proj.motionZ *= -0.2D;
         }
 
-        // Check axe shield disabling
+        // 26.4 knocks back a melee attacker, but not the shooter of a blocked projectile and not explosion owners.
         Entity attacker = event.source.getEntity();
-        if (attacker instanceof EntityLivingBase) {
+        if (!event.source.isProjectile() && !event.source.isExplosion() && attacker instanceof EntityLivingBase) {
             EntityLivingBase livingAttacker = (EntityLivingBase) attacker;
             ItemStack attackerWeapon = livingAttacker.getHeldItem();
             if (attackerWeapon != null && WeaponRegistry.isAxe(attackerWeapon)) {
+                // 1.9.4: 25% + 5% per Efficiency level, guaranteed on a sprint attack.
                 float chance = livingAttacker.isSprinting() ? 1.0F : 0.25F;
                 int eff = EnchantmentHelper.getEnchantmentLevel(Enchantment.efficiency.effectId, attackerWeapon);
                 chance += (float) eff * 0.05F;
@@ -266,14 +290,7 @@ public class CombatManager {
                 .knockBack(player, 0.5F, player.posX - livingAttacker.posX, player.posZ - livingAttacker.posZ);
         }
 
-        // Slight knockback to player from impact
-        if (attacker != null) {
-            double dx = attacker.posX - player.posX;
-            double dz = attacker.posZ - player.posZ;
-            player.knockBack(attacker, 0.1F, -dx, -dz);
-        }
-
-        // Completely negate the blocked damage
+        // Completely negate the blocked damage. A fully blocked hit gives no knockback to the defender in 26.4.
         event.setCanceled(true);
     }
 
@@ -283,7 +300,7 @@ public class CombatManager {
      */
     @SubscribeEvent(priority = EventPriority.HIGH)
     public void onLivingHurt(LivingHurtEvent event) {
-        if (!Config.enableAttackCooldown || !Config.enableDamageScaling) {
+        if (!Config.enableAttackCooldown) {
             return;
         }
         if (event.source != null && event.source.getEntity() instanceof EntityPlayer) {
@@ -294,8 +311,11 @@ public class CombatManager {
                     && !event.source.isMagicDamage()
                     && !event.source.isExplosion()
                     && !event.source.isFireDamage()) {
-                    float charge = cp.getCooledAttackStrength(0.5F);
-                    event.ammount = getScaledDamage(event.ammount, charge);
+                    if (Config.enableDamageScaling) {
+                        float charge = cp.getCooledAttackStrength(0.5F);
+                        event.ammount = getScaledDamage(event.ammount, charge);
+                    }
+                    // 26.4 resets the attack strength for every attack, even when damage scaling is disabled.
                     cp.resetAttackCooldown();
                 }
             }

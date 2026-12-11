@@ -19,7 +19,7 @@ public class Config {
     public static boolean enableSweepAttack = true;
     public static boolean enableDamageScaling = true;
     public static boolean enableKnockbackScaling = true;
-    public static boolean enableAirSwingCooldown = true;
+    public static boolean enableAirSwingCooldown = false;
     public static boolean enableItemSwitchCooldown = true;
     public static boolean enableItemReequipAnimation = true;
 
@@ -94,13 +94,13 @@ public class Config {
             "enableKnockbackScaling",
             "combat",
             enableKnockbackScaling,
-            "Suppress or scale knockback when attack is not fully charged.");
+            "Suppress the sprint knockback bonus when the attack is not fully charged. Base knockback and the Knockback enchantment are unchanged, as in 1.9+.");
 
         enableAirSwingCooldown = configuration.getBoolean(
             "enableAirSwingCooldown",
             "combat",
             enableAirSwingCooldown,
-            "Reset attack cooldown when swinging at empty air (missed swing).");
+            "Reset attack cooldown when swinging at empty air. Vanilla 1.9/26.4 does not do this; default false.");
 
         enableItemSwitchCooldown = configuration.getBoolean(
             "enableItemSwitchCooldown",
@@ -197,7 +197,7 @@ public class Config {
             fastRegenTickInterval,
             1,
             1000,
-            "Tick interval for rapid saturated regeneration (mode 1). Vanilla 1.9+ is 10 ticks (0.5s).");
+            "Tick interval for rapid saturated regeneration (mode 1). Vanilla is 10 ticks (0.5s).");
 
         normalRegenTickInterval = configuration.getInt(
             "normalRegenTickInterval",
@@ -205,7 +205,7 @@ public class Config {
             normalRegenTickInterval,
             1,
             1000,
-            "Tick interval for normal regeneration (mode 2). Vanilla 1.9+ is 80 ticks (4.0s).");
+            "Tick interval for normal regeneration (mode 2). Vanilla is 80 ticks (4.0s).");
 
         starveTickInterval = configuration.getInt(
             "starveTickInterval",
@@ -221,7 +221,7 @@ public class Config {
             fastRegenExhaustion,
             0.1F,
             40.0F,
-            "Exhaustion drained per 1 HP of rapid regeneration. Vanilla 1.9+ is 6.0.");
+            "Saturation spent by a full rapid heal. The heal is proportional when less saturation is available. Vanilla 26.4 is 6.0; 1.9.4 is 4.0.");
 
         normalRegenExhaustion = configuration.getFloat(
             "normalRegenExhaustion",
@@ -229,7 +229,7 @@ public class Config {
             normalRegenExhaustion,
             0.1F,
             40.0F,
-            "Exhaustion drained per 1 HP of normal regeneration. Vanilla 1.9+ is 6.0.");
+            "Exhaustion added by each normal heal. Vanilla 26.4 is 6.0; 1.9.4 is 4.0.");
 
         fastRegenMinFood = configuration.getInt(
             "fastRegenMinFood",
@@ -343,9 +343,9 @@ public class Config {
             .set(enableSweepAttack);
         configuration.get("combat", "enableDamageScaling", true, "Enable damage scaling.")
             .set(enableDamageScaling);
-        configuration.get("combat", "enableKnockbackScaling", true, "Enable knockback scaling.")
+        configuration.get("combat", "enableKnockbackScaling", true, "Suppress sprint knockback on partial charge.")
             .set(enableKnockbackScaling);
-        configuration.get("combat", "enableAirSwingCooldown", true, "Reset cooldown on a missed swing.")
+        configuration.get("combat", "enableAirSwingCooldown", false, "Reset cooldown on an air swing.")
             .set(enableAirSwingCooldown);
         configuration.get("combat", "enableItemSwitchCooldown", true, "Reset cooldown on item switch.")
             .set(enableItemSwitchCooldown);
@@ -369,9 +369,9 @@ public class Config {
             .set(normalRegenTickInterval);
         configuration.get("combat", "starveTickInterval", 80, "Starvation interval.")
             .set(starveTickInterval);
-        configuration.get("combat", "fastRegenExhaustion", 6.0F, "Fast regeneration exhaustion.")
+        configuration.get("combat", "fastRegenExhaustion", 6.0F, "Saturation spent by a full rapid heal.")
             .set(fastRegenExhaustion);
-        configuration.get("combat", "normalRegenExhaustion", 6.0F, "Normal regeneration exhaustion.")
+        configuration.get("combat", "normalRegenExhaustion", 6.0F, "Exhaustion added by each normal heal.")
             .set(normalRegenExhaustion);
         configuration.get("combat", "fastRegenMinFood", 20, "Minimum food for fast regeneration.")
             .set(fastRegenMinFood);

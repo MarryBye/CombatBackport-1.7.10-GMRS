@@ -7,13 +7,17 @@ import net.minecraft.world.EnumDifficulty;
 
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
-import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import com.marrybye.combatbackport.Config;
 
+/**
+ * Replaces the 1.7.10 hunger update with the modern (26.4) health regeneration rules. The 26.4 constants are used
+ * directly; when a server owner wants the 1.9.4 behaviour instead, setting the fast and normal exhaustion values to 4.0
+ * reproduces it, because the rapid heal is proportional to the saturation spent.
+ */
 @Mixin(FoodStats.class)
 public abstract class MixinFoodStats {
 
@@ -35,9 +39,6 @@ public abstract class MixinFoodStats {
     @Shadow
     public abstract void addExhaustion(float exhaustion);
 
-    @Unique
-    private int combatbackport$lastRegenMode = -1;
-
     @Inject(method = "onUpdate", at = @At("HEAD"), cancellable = true)
     private void combatbackport$modernHungerUpdate(EntityPlayer player, CallbackInfo ci) {
         if (!Config.enableModernHungerRegen) {
@@ -52,8 +53,8 @@ public abstract class MixinFoodStats {
         EnumDifficulty difficulty = player.worldObj.difficultySetting;
         this.prevFoodLevel = this.foodLevel;
 
-        // Process accumulated exhaustion
-        while (this.foodExhaustionLevel >= 4.0F) {
+        // 26.4 processes at most one 4.0 exhaustion unit per tick, and only when it is strictly above 4.0.
+        if (this.foodExhaustionLevel > 4.0F) {
             this.foodExhaustionLevel -= 4.0F;
             if (this.foodSaturationLevel > 0.0F) {
                 this.foodSaturationLevel = Math.max(this.foodSaturationLevel - 1.0F, 0.0F);
@@ -66,48 +67,24 @@ public abstract class MixinFoodStats {
             .getGameRuleBooleanValue("naturalRegeneration");
         boolean canHeal = player.shouldHeal();
 
-        // Determine current mode:
-        // 1: Rapid saturated regen (foodLevel >= fastRegenMinFood, saturation > 0, canHeal)
-        // 2: Normal regen (foodLevel >= normalRegenMinFood, canHeal)
-        // 3: Starvation (foodLevel <= 0)
-        // 0: Idle / none
-        int currentMode;
         if (naturalRegen && this.foodSaturationLevel > 0.0F && canHeal && this.foodLevel >= Config.fastRegenMinFood) {
-            currentMode = 1;
-        } else if (naturalRegen && this.foodLevel >= Config.normalRegenMinFood && canHeal) {
-            currentMode = 2;
-        } else if (this.foodLevel <= 0) {
-            currentMode = 3;
-        } else {
-            currentMode = 0;
-        }
-
-        // Shared tickTimer is reset to 0 whenever mode transitions
-        if (this.combatbackport$lastRegenMode == -1) {
-            this.combatbackport$lastRegenMode = currentMode;
-        } else if (currentMode != this.combatbackport$lastRegenMode) {
-            this.foodTimer = 0;
-            this.combatbackport$lastRegenMode = currentMode;
-        }
-
-        if (currentMode == 1) {
-            // Mode 1: Rapid saturated regeneration (1 HP every 10 ticks = 2 HP/s)
             ++this.foodTimer;
             if (this.foodTimer >= Config.fastRegenTickInterval) {
-                player.heal(1.0F);
-                this.addExhaustion(Config.fastRegenExhaustion);
+                // 26.4: spend at most 6 saturation per heal and heal proportionally to the saturation spent.
+                float saturationCost = Math.max(0.1F, Config.fastRegenExhaustion);
+                float saturationSpent = Math.min(this.foodSaturationLevel, saturationCost);
+                player.heal(saturationSpent / saturationCost);
+                this.addExhaustion(saturationSpent);
                 this.foodTimer = 0;
             }
-        } else if (currentMode == 2) {
-            // Mode 2: Normal regeneration
+        } else if (naturalRegen && this.foodLevel >= Config.normalRegenMinFood && canHeal) {
             ++this.foodTimer;
             if (this.foodTimer >= Config.normalRegenTickInterval) {
                 player.heal(1.0F);
                 this.addExhaustion(Config.normalRegenExhaustion);
                 this.foodTimer = 0;
             }
-        } else if (currentMode == 3) {
-            // Mode 3: Starvation
+        } else if (this.foodLevel <= 0) {
             ++this.foodTimer;
             if (this.foodTimer >= Config.starveTickInterval) {
                 if (player.isEntityAlive() && (player.getHealth() > 10.0F || difficulty == EnumDifficulty.HARD
@@ -117,7 +94,7 @@ public abstract class MixinFoodStats {
                 this.foodTimer = 0;
             }
         } else {
-            // Mode 0: Neither regen nor starving, timer remains 0
+            // 26.4 keeps the shared timer while switching between regeneration modes; it is cleared only here.
             this.foodTimer = 0;
         }
     }

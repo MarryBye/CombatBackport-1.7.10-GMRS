@@ -99,19 +99,21 @@ public class WeaponRegistry {
             return 1.0F;
         }
 
-        // Hoes
+        // Hoes: 1.9+ speed is ToolMaterial.getDamageVsEntity() + 1 (wood/gold 1, stone 2, iron 3, diamond 4).
         if (item instanceof ItemHoe) {
             ToolMaterial mat = getToolMaterial(item);
-            if (mat == ToolMaterial.WOOD || mat == ToolMaterial.STONE || mat == ToolMaterial.GOLD) {
+            if (mat == ToolMaterial.WOOD || mat == ToolMaterial.GOLD) {
                 return 1.0F;
-            } else if (mat == ToolMaterial.IRON) {
+            } else if (mat == ToolMaterial.STONE) {
                 return 2.0F;
+            } else if (mat == ToolMaterial.IRON) {
+                return 3.0F;
             } else if (mat == ToolMaterial.EMERALD || (mat != null && mat.name()
                 .toLowerCase()
                 .contains("netherite"))) {
                     return 4.0F;
                 }
-            return 2.0F;
+            return 3.0F;
         }
 
         // Tinkers' Construct / Modded Tool Heuristics

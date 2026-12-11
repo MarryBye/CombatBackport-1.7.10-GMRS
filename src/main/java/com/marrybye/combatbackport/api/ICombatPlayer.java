@@ -44,6 +44,14 @@ public interface ICombatPlayer {
     void setShieldCooldown(int ticks);
 
     /**
+     * Gets how many ticks the currently used item has been held in use.
+     * Used for the modern 5-tick shield blocking delay.
+     */
+    default int getShieldBlockTicks() {
+        return 0;
+    }
+
+    /**
      * Whether attack damage scaling was already applied in the current attack sequence.
      */
     boolean isAttackScalingHandled();

@@ -6,6 +6,7 @@ import net.minecraft.entity.ai.attributes.IAttributeInstance;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.InventoryPlayer;
 import net.minecraft.item.ItemStack;
+import net.minecraft.item.ItemSword;
 import net.minecraft.potion.Potion;
 import net.minecraft.potion.PotionEffect;
 import net.minecraft.util.DamageSource;
@@ -26,6 +27,7 @@ import com.marrybye.combatbackport.Config;
 import com.marrybye.combatbackport.api.ICombatPlayer;
 import com.marrybye.combatbackport.combat.CombatManager;
 import com.marrybye.combatbackport.combat.WeaponRegistry;
+import com.marrybye.combatbackport.combat.item.ItemShield;
 
 @Mixin(EntityPlayer.class)
 public abstract class MixinEntityPlayer extends EntityLivingBase implements ICombatPlayer {
@@ -36,8 +38,14 @@ public abstract class MixinEntityPlayer extends EntityLivingBase implements ICom
     @Shadow
     public abstract ItemStack getCurrentEquippedItem();
 
+    @Shadow
+    public abstract ItemStack getItemInUse();
+
+    @Shadow
+    private int itemInUseCount;
+
     @Unique
-    private int combatbackport$ticksSinceLastSwing = 1000;
+    private int combatbackport$ticksSinceLastSwing = 0;
 
     @Unique
     private int combatbackport$lastSelectedSlot = -1;
@@ -186,9 +194,11 @@ public abstract class MixinEntityPlayer extends EntityLivingBase implements ICom
         if (!sprinting) {
             return false;
         }
+        if (!Config.enableKnockbackScaling) {
+            return true;
+        }
         float charge = this.getCooledAttackStrength(0.5F);
-        boolean isFullyCharged = !Config.enableAttackCooldown || charge >= 0.848F;
-        return isFullyCharged;
+        return !Config.enableAttackCooldown || charge > 0.9F;
     }
 
     @WrapOperation(
@@ -204,23 +214,12 @@ public abstract class MixinEntityPlayer extends EntityLivingBase implements ICom
         }
         if (potion == Potion.blindness) {
             float charge = this.getCooledAttackStrength(0.5F);
-            boolean isFullyCharged = !Config.enableAttackCooldown || charge >= 0.848F;
+            boolean isFullyCharged = !Config.enableAttackCooldown || charge > 0.9F;
             if (!isFullyCharged || this.isSprinting()) {
                 return true; // pretend blindness is active to cancel critical hit
             }
         }
         return false;
-    }
-
-    @WrapOperation(
-        method = "attackTargetEntityWithCurrentItem",
-        at = @At(value = "INVOKE", target = "Lnet/minecraft/entity/Entity;addVelocity(DDD)V"))
-    private void combatbackport$scaleKnockback(Entity target, double x, double y, double z, Operation<Void> original) {
-        float charge = this.getCooledAttackStrength(0.5F);
-        boolean isFullyCharged = !Config.enableAttackCooldown || charge >= 0.848F;
-        float knockbackFactor = (Config.enableAttackCooldown && Config.enableKnockbackScaling && !isFullyCharged) ? 0.1F
-            : 1.0F;
-        original.call(target, x * (double) knockbackFactor, y * (double) knockbackFactor, z * (double) knockbackFactor);
     }
 
     @WrapOperation(
@@ -231,7 +230,7 @@ public abstract class MixinEntityPlayer extends EntityLivingBase implements ICom
     private boolean combatbackport$handleAttackSuccess(Entity target, DamageSource source, float amount,
         Operation<Boolean> original) {
         float charge = this.getCooledAttackStrength(0.5F);
-        boolean isFullyCharged = !Config.enableAttackCooldown || charge >= 0.848F;
+        boolean isFullyCharged = !Config.enableAttackCooldown || charge > 0.9F;
         boolean isCritical = this.fallDistance > 0.0F && !this.onGround
             && !this.isOnLadder()
             && !this.isInWater()
@@ -241,34 +240,37 @@ public abstract class MixinEntityPlayer extends EntityLivingBase implements ICom
             && isFullyCharged
             && target instanceof EntityLivingBase;
 
-        boolean isStandingOrSneaking = this.isSneaking() || (this.onGround && Math.abs(this.posX - this.prevPosX) < 0.01
-            && Math.abs(this.posZ - this.prevPosZ) < 0.01
-            && (this.distanceWalkedModified - this.prevDistanceWalkedModified) <= 0.001);
+        // 26.4 checks the horizontal movement speed against 2.5x the movement speed attribute.
+        double maxSweepSpeed = this.getAIMoveSpeed() * 2.5D;
+        double movementSq = this.motionX * this.motionX + this.motionZ * this.motionZ;
+        boolean slowEnoughForSweep = movementSq < maxSweepSpeed * maxSweepSpeed;
 
         ItemStack stack = this.getCurrentEquippedItem();
         boolean canSweep = Config.enableSweepAttack && isFullyCharged
             && !isCritical
             && !this.isSprinting()
             && this.onGround
-            && isStandingOrSneaking
+            && slowEnoughForSweep
             && WeaponRegistry.canSweep(stack);
 
-        CombatBackport.LOG.info(
-            String.format(
-                "[Combat] Attacker: %s -> Target: %s | Cooldown Charge: %.2f (FullyCharged: %b) | Dealt Damage: %.2f | Critical: %b | Sweep: %b | Item: %s",
-                this.getCommandSenderName(),
-                target != null ? target.getClass()
-                    .getSimpleName() : "null",
-                charge,
-                isFullyCharged,
-                amount,
-                isCritical,
-                canSweep,
-                stack != null ? stack.getDisplayName() : "Empty Hand"));
+        if (CombatBackport.LOG.isDebugEnabled()) {
+            CombatBackport.LOG.debug(
+                String.format(
+                    "[Combat] Attacker: %s -> Target: %s | Cooldown Charge: %.2f (FullyCharged: %b) | Dealt Damage: %.2f | Critical: %b | Sweep: %b | Item: %s",
+                    this.getCommandSenderName(),
+                    target != null ? target.getClass()
+                        .getSimpleName() : "null",
+                    charge,
+                    isFullyCharged,
+                    amount,
+                    isCritical,
+                    canSweep,
+                    stack != null ? stack.getDisplayName() : "Empty Hand"));
+        }
 
         boolean success = original.call(target, source, amount);
         if (success && canSweep) {
-            CombatManager.performSweepAttack((EntityPlayer) (Object) this, target, stack);
+            CombatManager.performSweepAttack((EntityPlayer) (Object) this, target, stack, charge);
         }
         return success;
     }
@@ -289,6 +291,15 @@ public abstract class MixinEntityPlayer extends EntityLivingBase implements ICom
         this.combatbackport$shieldCooldown = ticks;
     }
 
+    @Override
+    public int getShieldBlockTicks() {
+        ItemStack inUse = this.getItemInUse();
+        if (inUse == null || !(inUse.getItem() instanceof ItemShield)) {
+            return 0;
+        }
+        return inUse.getMaxItemUseDuration() - this.itemInUseCount;
+    }
+
     @Unique
     private boolean combatbackport$attackScalingHandled = false;
 
@@ -304,11 +315,27 @@ public abstract class MixinEntityPlayer extends EntityLivingBase implements ICom
 
     @Inject(method = "setItemInUse", at = @At("HEAD"), cancellable = true)
     private void combatbackport$preventSwordBlockInUse(ItemStack stack, int duration, CallbackInfo ci) {
-        if (Config.disableSwordBlocking && stack != null && stack.getItem() != null) {
-            if (!(stack.getItem() instanceof com.marrybye.combatbackport.combat.item.ItemShield) && stack.getItem()
-                .getItemUseAction(stack) == net.minecraft.item.EnumAction.block) {
-                ci.cancel();
+        // 1.9+ removed vanilla sword blocking. Only ItemSword is affected; other mods' blocking items keep working.
+        if (Config.disableSwordBlocking && stack != null && stack.getItem() instanceof ItemSword) {
+            ci.cancel();
+        }
+    }
+
+    /**
+     * 1.7.10 {@code EntityPlayer.damageEntity} still applies the old sword-block 50% damage reduction whenever
+     * {@code isBlocking()} is true, and an ItemShield uses {@code EnumAction.block}. Cancel that legacy reduction for
+     * shields so a hit that the shield did not block (for example from behind) deals full 26.4 damage.
+     */
+    @WrapOperation(
+        method = "damageEntity",
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/entity/player/EntityPlayer;isBlocking()Z"))
+    private boolean combatbackport$skipLegacyShieldHalving(EntityPlayer player, Operation<Boolean> original) {
+        if (Config.enableShield) {
+            ItemStack inUse = this.getItemInUse();
+            if (inUse != null && inUse.getItem() instanceof ItemShield) {
+                return false;
             }
         }
+        return original.call(player);
     }
 }

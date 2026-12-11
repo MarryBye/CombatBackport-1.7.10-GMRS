@@ -63,7 +63,7 @@ public class AttackIndicatorRenderer {
         }
 
         ICombatPlayer combatPlayer = (ICombatPlayer) mc.thePlayer;
-        float charge = combatPlayer.getCooledAttackStrength(event.partialTicks);
+        float charge = combatPlayer.getCooledAttackStrength(0.0F);
 
         ScaledResolution res = event.resolution;
         int screenWidth = res.getScaledWidth();
@@ -71,14 +71,15 @@ public class AttackIndicatorRenderer {
 
         if (Config.attackIndicatorMode == AttackIndicatorMode.CROSSHAIR
             && event.type == RenderGameOverlayEvent.ElementType.CROSSHAIRS) {
-            renderCrosshairIndicator(mc, screenWidth, screenHeight, charge);
+            renderCrosshairIndicator(mc, screenWidth, screenHeight, charge, combatPlayer);
         } else if (Config.attackIndicatorMode == AttackIndicatorMode.HOTBAR
             && event.type == RenderGameOverlayEvent.ElementType.HOTBAR) {
                 renderHotbarIndicator(mc, screenWidth, screenHeight, charge);
             }
     }
 
-    private void renderCrosshairIndicator(Minecraft mc, int screenWidth, int screenHeight, float charge) {
+    private void renderCrosshairIndicator(Minecraft mc, int screenWidth, int screenHeight, float charge,
+        ICombatPlayer combatPlayer) {
         GL11.glPushMatrix();
         GL11.glEnable(GL11.GL_BLEND);
         OpenGlHelper.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, 1, 0);
@@ -97,7 +98,8 @@ public class AttackIndicatorRenderer {
             drawTexturedQuad(x, y, 16, 4, 0.0F, 0.0F, 1.0F, 1.0F);
 
             // 2. Draw genuine progress (16x4)
-            int filledWidth = (int) (charge * 16.0F);
+            // 26.4 uses 17 as the progress scale, even though the background sprite is 16 px wide.
+            int filledWidth = (int) (charge * 17.0F);
             if (filledWidth > 0) {
                 float maxU = (float) filledWidth / 16.0F;
                 mc.getTextureManager()
@@ -109,7 +111,8 @@ public class AttackIndicatorRenderer {
             MovingObjectPosition mop = mc.objectMouseOver;
             if (mop != null && mop.typeOfHit == MovingObjectPosition.MovingObjectType.ENTITY
                 && mop.entityHit instanceof EntityLivingBase
-                && ((EntityLivingBase) mop.entityHit).isEntityAlive()) {
+                && ((EntityLivingBase) mop.entityHit).isEntityAlive()
+                && combatPlayer.getAttackCooldownPeriod() > 5.0F) {
                 int x = centerX - 8;
                 int y = centerY + 9;
                 mc.getTextureManager()
@@ -141,7 +144,8 @@ public class AttackIndicatorRenderer {
         drawTexturedQuad(x, y, 18, 18, 0.0F, 0.0F, 1.0F, 1.0F);
 
         // 2. Draw genuine hotbar progress from bottom to top (18x18)
-        int filledHeight = (int) (charge * 18.0F);
+        // 26.4 uses 19 as the progress scale for the 18 px hotbar sprite.
+        int filledHeight = (int) (charge * 19.0F);
         if (filledHeight > 0) {
             int yOffset = 18 - filledHeight;
             float minV = (float) yOffset / 18.0F;

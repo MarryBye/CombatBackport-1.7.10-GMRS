@@ -9,6 +9,16 @@ import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 
+/**
+ * Fallback integration for Celeritas-based Angelica versions.
+ *
+ * <p>
+ * In Angelica 2.2.52 the active video settings screen ({@code ReeseSodiumVideoOptionsScreen}) builds its General page
+ * from the legacy {@code SodiumGameOptionPages} API and never constructs a Celeritas controller, so the working
+ * integration is {@code MixinSodiumGameOptionPages}. This class only becomes active if a future Angelica version
+ * constructs Celeritas {@code OptionPage}s/controllers. Missing internal classes are caught, so the mod still loads
+ * with Angelica versions that moved the API.
+ */
 @SideOnly(Side.CLIENT)
 public class AngelicaIntegration {
 
