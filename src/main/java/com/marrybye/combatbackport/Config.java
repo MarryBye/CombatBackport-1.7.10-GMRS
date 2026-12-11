@@ -283,7 +283,18 @@ public class Config {
             customRangedWeapons,
             "Registry names of custom ranged weapons in format 'modid:item_name'.");
 
-        // Parse custom weapon speeds
+        refreshWeaponCaches();
+
+        if (configuration.hasChanged()) {
+            configuration.save();
+        }
+    }
+
+    /**
+     * Rebuilds the runtime weapon tables from the currently loaded lists. Runs at startup and after the in-game screen
+     * applies changes, so a new custom entry works without restarting.
+     */
+    private static void refreshWeaponCaches() {
         WeaponRegistry.clearCache();
         WeaponRegistry.CUSTOM_SPEEDS.clear();
         for (String entry : customWeaponSpeeds) {
@@ -295,7 +306,6 @@ public class Config {
             }
         }
 
-        // Parse custom damages
         WeaponRegistry.CUSTOM_DAMAGES.clear();
         for (String entry : customWeaponDamages) {
             String[] parts = entry.split("=");
@@ -306,7 +316,6 @@ public class Config {
             }
         }
 
-        // Parse custom sweep items
         WeaponRegistry.CUSTOM_SWEEP_ITEMS.clear();
         for (String entry : customSweepItems) {
             if (!entry.trim()
@@ -315,12 +324,7 @@ public class Config {
             }
         }
 
-        // Initialize two-handed and ranged compat lists
         com.marrybye.combatbackport.compat.TwoHandedCompat.init(customTwoHandedWeapons, customRangedWeapons);
-
-        if (configuration.hasChanged()) {
-            configuration.save();
-        }
     }
 
     public static void saveConfig() {
@@ -341,22 +345,62 @@ public class Config {
             .set(enableDamageScaling);
         configuration.get("combat", "enableKnockbackScaling", true, "Enable knockback scaling.")
             .set(enableKnockbackScaling);
-        configuration.get("combat", "enableShield", true, "Enable shields.")
-            .set(enableShield);
+        configuration.get("combat", "enableAirSwingCooldown", true, "Reset cooldown on a missed swing.")
+            .set(enableAirSwingCooldown);
+        configuration.get("combat", "enableItemSwitchCooldown", true, "Reset cooldown on item switch.")
+            .set(enableItemSwitchCooldown);
+        configuration.get("combat", "enableWeaponDamageRebalance", true, "Rebalance weapon damage.")
+            .set(enableWeaponDamageRebalance);
+        configuration.get("combat", "enableModernArmorSystem", true, "Enable the modern armor system.")
+            .set(enableModernArmorSystem);
         configuration.get("combat", "disableSwordBlocking", true, "Disable sword blocking.")
             .set(disableSwordBlocking);
+        configuration.get("combat", "enableModernSharpness", true, "Enable modern Sharpness.")
+            .set(enableModernSharpness);
+        configuration.get("combat", "enableModernProtection", true, "Enable modern Protection.")
+            .set(enableModernProtection);
+        configuration.get("combat", "enableShield", true, "Enable shields.")
+            .set(enableShield);
         configuration.get("combat", "enableModernHungerRegen", true, "Enable modern hunger regeneration.")
             .set(enableModernHungerRegen);
         configuration.get("combat", "fastRegenTickInterval", 10, "Fast regeneration interval.")
             .set(fastRegenTickInterval);
         configuration.get("combat", "normalRegenTickInterval", 80, "Normal regeneration interval.")
             .set(normalRegenTickInterval);
+        configuration.get("combat", "starveTickInterval", 80, "Starvation interval.")
+            .set(starveTickInterval);
+        configuration.get("combat", "fastRegenExhaustion", 6.0F, "Fast regeneration exhaustion.")
+            .set(fastRegenExhaustion);
+        configuration.get("combat", "normalRegenExhaustion", 6.0F, "Normal regeneration exhaustion.")
+            .set(normalRegenExhaustion);
+        configuration.get("combat", "fastRegenMinFood", 20, "Minimum food for fast regeneration.")
+            .set(fastRegenMinFood);
+        configuration.get("combat", "normalRegenMinFood", 18, "Minimum food for normal regeneration.")
+            .set(normalRegenMinFood);
 
         configuration.get("enchantments", "enableSweepingEdgeEnchantment", true, "Enable Sweeping Edge.")
             .set(enableSweepingEdgeEnchantment);
+        configuration.get("enchantments", "sweepingEdgeEnchantmentId", 74, "Sweeping Edge enchantment id.")
+            .set(sweepingEdgeEnchantmentId);
         configuration.get("enchantments", "enableMendingEnchantment", true, "Enable Mending.")
             .set(enableMendingEnchantment);
+        configuration.get("enchantments", "mendingEnchantmentId", 75, "Mending enchantment id.")
+            .set(mendingEnchantmentId);
+
+        configuration.get("weapons", "customWeaponSpeeds", new String[0], "Custom weapon attack speeds.")
+            .set(customWeaponSpeeds);
+        configuration.get("weapons", "customWeaponDamages", new String[0], "Custom weapon base damages.")
+            .set(customWeaponDamages);
+        configuration.get("weapons", "customSweepItems", new String[0], "Items forced to sweep.")
+            .set(customSweepItems);
+        configuration.get("shield", "enableShieldTuckAway", true, "Tuck away shields for two-handed weapons.")
+            .set(enableShieldTuckAway);
+        configuration.get("shield", "customTwoHandedWeapons", new String[0], "Custom two-handed weapons.")
+            .set(customTwoHandedWeapons);
+        configuration.get("shield", "customRangedWeapons", new String[0], "Custom ranged weapons.")
+            .set(customRangedWeapons);
 
         configuration.save();
+        refreshWeaponCaches();
     }
 }

@@ -1,5 +1,8 @@
 package com.marrybye.combatbackport.client;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import com.marrybye.combatbackport.CombatBackport;
 import com.marrybye.combatbackport.Config;
 import com.marrybye.combatbackport.combat.AttackIndicatorMode;
@@ -71,10 +74,31 @@ public class CombatConfigProvider implements ConfigScreenProvider {
             true);
         builder.bool(
             combat,
-            "config.combatbackport.enableShield",
-            "config.combatbackport.enableShield.tooltip",
-            () -> Config.enableShield,
-            value -> Config.enableShield = value,
+            "config.combatbackport.enableAirSwingCooldown",
+            "config.combatbackport.enableAirSwingCooldown.tooltip",
+            () -> Config.enableAirSwingCooldown,
+            value -> Config.enableAirSwingCooldown = value,
+            true);
+        builder.bool(
+            combat,
+            "config.combatbackport.enableItemSwitchCooldown",
+            "config.combatbackport.enableItemSwitchCooldown.tooltip",
+            () -> Config.enableItemSwitchCooldown,
+            value -> Config.enableItemSwitchCooldown = value,
+            true);
+        builder.bool(
+            combat,
+            "config.combatbackport.enableWeaponDamageRebalance",
+            "config.combatbackport.enableWeaponDamageRebalance.tooltip",
+            () -> Config.enableWeaponDamageRebalance,
+            value -> Config.enableWeaponDamageRebalance = value,
+            true);
+        builder.bool(
+            combat,
+            "config.combatbackport.enableModernArmorSystem",
+            "config.combatbackport.enableModernArmorSystem.tooltip",
+            () -> Config.enableModernArmorSystem,
+            value -> Config.enableModernArmorSystem = value,
             true);
         builder.bool(
             combat,
@@ -83,6 +107,51 @@ public class CombatConfigProvider implements ConfigScreenProvider {
             () -> Config.disableSwordBlocking,
             value -> Config.disableSwordBlocking = value,
             true);
+        builder.bool(
+            combat,
+            "config.combatbackport.enableModernSharpness",
+            "config.combatbackport.enableModernSharpness.tooltip",
+            () -> Config.enableModernSharpness,
+            value -> Config.enableModernSharpness = value,
+            true);
+        builder.bool(
+            combat,
+            "config.combatbackport.enableModernProtection",
+            "config.combatbackport.enableModernProtection.tooltip",
+            () -> Config.enableModernProtection,
+            value -> Config.enableModernProtection = value,
+            true);
+
+        ConfigCategory shield = builder
+            .category("shield", "config.combatbackport.category.shield", UiIcons.CRAFTING_TABLE);
+        builder.bool(
+            shield,
+            "config.combatbackport.enableShield",
+            "config.combatbackport.enableShield.tooltip",
+            () -> Config.enableShield,
+            value -> Config.enableShield = value,
+            true);
+        builder.bool(
+            shield,
+            "config.combatbackport.enableShieldTuckAway",
+            "config.combatbackport.enableShieldTuckAway.tooltip",
+            () -> Config.enableShieldTuckAway,
+            value -> Config.enableShieldTuckAway = value,
+            true);
+        builder.string(
+            shield,
+            "config.combatbackport.customTwoHandedWeapons",
+            "config.combatbackport.customTwoHandedWeapons.tooltip",
+            () -> join(Config.customTwoHandedWeapons),
+            value -> Config.customTwoHandedWeapons = split(value),
+            "");
+        builder.string(
+            shield,
+            "config.combatbackport.customRangedWeapons",
+            "config.combatbackport.customRangedWeapons.tooltip",
+            () -> join(Config.customRangedWeapons),
+            value -> Config.customRangedWeapons = split(value),
+            "");
 
         ConfigCategory enchantments = builder
             .category("enchantments", "config.combatbackport.category.enchantments", UiIcons.BOOK_ENCHANTED);
@@ -93,6 +162,15 @@ public class CombatConfigProvider implements ConfigScreenProvider {
             () -> Config.enableSweepingEdgeEnchantment,
             value -> Config.enableSweepingEdgeEnchantment = value,
             true);
+        builder.integer(
+            enchantments,
+            "config.combatbackport.sweepingEdgeEnchantmentId",
+            "config.combatbackport.sweepingEdgeEnchantmentId.tooltip",
+            () -> Config.sweepingEdgeEnchantmentId,
+            value -> Config.sweepingEdgeEnchantmentId = value,
+            74,
+            0,
+            255);
         builder.bool(
             enchantments,
             "config.combatbackport.enableMendingEnchantment",
@@ -100,6 +178,15 @@ public class CombatConfigProvider implements ConfigScreenProvider {
             () -> Config.enableMendingEnchantment,
             value -> Config.enableMendingEnchantment = value,
             true);
+        builder.integer(
+            enchantments,
+            "config.combatbackport.mendingEnchantmentId",
+            "config.combatbackport.mendingEnchantmentId.tooltip",
+            () -> Config.mendingEnchantmentId,
+            value -> Config.mendingEnchantmentId = value,
+            75,
+            0,
+            255);
 
         ConfigCategory hunger = builder.category("hunger", "config.combatbackport.category.hunger", UiIcons.PORKCHOP);
         builder.bool(
@@ -117,7 +204,7 @@ public class CombatConfigProvider implements ConfigScreenProvider {
             value -> Config.fastRegenTickInterval = value,
             10,
             1,
-            40);
+            1000);
         builder.integer(
             hunger,
             "config.combatbackport.normalRegenTickInterval",
@@ -125,9 +212,107 @@ public class CombatConfigProvider implements ConfigScreenProvider {
             () -> Config.normalRegenTickInterval,
             value -> Config.normalRegenTickInterval = value,
             80,
+            1,
+            1000);
+        builder.integer(
+            hunger,
+            "config.combatbackport.starveTickInterval",
+            "config.combatbackport.starveTickInterval.tooltip",
+            () -> Config.starveTickInterval,
+            value -> Config.starveTickInterval = value,
+            80,
+            1,
+            1000);
+        builder.decimal(
+            hunger,
+            "config.combatbackport.fastRegenExhaustion",
+            "config.combatbackport.fastRegenExhaustion.tooltip",
+            () -> Config.fastRegenExhaustion,
+            value -> Config.fastRegenExhaustion = value,
+            6.0F,
+            0.1F,
+            40.0F,
+            0.1F);
+        builder.decimal(
+            hunger,
+            "config.combatbackport.normalRegenExhaustion",
+            "config.combatbackport.normalRegenExhaustion.tooltip",
+            () -> Config.normalRegenExhaustion,
+            value -> Config.normalRegenExhaustion = value,
+            6.0F,
+            0.1F,
+            40.0F,
+            0.1F);
+        builder.integer(
+            hunger,
+            "config.combatbackport.fastRegenMinFood",
+            "config.combatbackport.fastRegenMinFood.tooltip",
+            () -> Config.fastRegenMinFood,
+            value -> Config.fastRegenMinFood = value,
             20,
-            200);
+            1,
+            20);
+        builder.integer(
+            hunger,
+            "config.combatbackport.normalRegenMinFood",
+            "config.combatbackport.normalRegenMinFood.tooltip",
+            () -> Config.normalRegenMinFood,
+            value -> Config.normalRegenMinFood = value,
+            18,
+            1,
+            20);
+
+        ConfigCategory weapons = builder
+            .category("weapons", "config.combatbackport.category.weapons", UiIcons.DIAMOND_SWORD);
+        builder.string(
+            weapons,
+            "config.combatbackport.customWeaponSpeeds",
+            "config.combatbackport.customWeaponSpeeds.tooltip",
+            () -> join(Config.customWeaponSpeeds),
+            value -> Config.customWeaponSpeeds = split(value),
+            "");
+        builder.string(
+            weapons,
+            "config.combatbackport.customWeaponDamages",
+            "config.combatbackport.customWeaponDamages.tooltip",
+            () -> join(Config.customWeaponDamages),
+            value -> Config.customWeaponDamages = split(value),
+            "");
+        builder.string(
+            weapons,
+            "config.combatbackport.customSweepItems",
+            "config.combatbackport.customSweepItems.tooltip",
+            () -> join(Config.customSweepItems),
+            value -> Config.customSweepItems = split(value),
+            "");
 
         builder.onSave(Config::saveConfig);
+    }
+
+    private static String join(String[] entries) {
+        if (entries == null || entries.length == 0) return "";
+        StringBuilder text = new StringBuilder();
+        for (String entry : entries) {
+            if (entry == null || entry.trim()
+                .isEmpty()) continue;
+            if (text.length() > 0) text.append("; ");
+            text.append(entry.trim());
+        }
+        return text.toString();
+    }
+
+    private static String[] split(String text) {
+        if (text == null || text.trim()
+            .isEmpty()) {
+            return new String[0];
+        }
+
+        String[] parts = text.split(";");
+        List<String> entries = new ArrayList<String>();
+        for (String part : parts) {
+            String entry = part.trim();
+            if (!entry.isEmpty()) entries.add(entry);
+        }
+        return entries.toArray(new String[0]);
     }
 }
