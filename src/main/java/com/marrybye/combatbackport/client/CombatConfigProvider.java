@@ -285,6 +285,13 @@ public class CombatConfigProvider implements ConfigScreenProvider {
             () -> join(Config.customSweepItems),
             value -> Config.customSweepItems = split(value),
             "");
+        builder.bool(
+            combat,
+            "config.combatbackport.debugLogging",
+            "config.combatbackport.debugLogging.tooltip",
+            () -> Config.debugLogging,
+            value -> Config.debugLogging = value,
+            false);
 
         builder.onSave(Config::saveConfig);
     }

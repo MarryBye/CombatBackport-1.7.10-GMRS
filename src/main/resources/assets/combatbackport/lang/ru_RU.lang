@@ -85,3 +85,6 @@ config.combatbackport.customWeaponDamages=Базовый урон оружия
 config.combatbackport.customWeaponDamages.tooltip=Дополнительный базовый урон в виде modid:item_name=damage через точку с запятой.
 config.combatbackport.customSweepItems=Предметы для круговой атаки
 config.combatbackport.customSweepItems.tooltip=Дополнительные предметы для круговой атаки в виде modid:item_name через точку с запятой.
+
+config.combatbackport.debugLogging=Отладочные логи
+config.combatbackport.debugLogging.tooltip=Выводить отладочные сообщения в лог (по умолчанию выкл.).

@@ -85,3 +85,6 @@ config.combatbackport.customWeaponDamages=Weapon Base Damages
 config.combatbackport.customWeaponDamages.tooltip=Extra base damages as modid:item_name=damage, separated by semicolons.
 config.combatbackport.customSweepItems=Sweep Items
 config.combatbackport.customSweepItems.tooltip=Extra items forced to sweep as modid:item_name, separated by semicolons.
+
+config.combatbackport.debugLogging=Debug Logging
+config.combatbackport.debugLogging.tooltip=Write diagnostic messages to the log (off by default).

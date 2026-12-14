@@ -59,6 +59,7 @@ public class Config {
 
     public static String[] customTwoHandedWeapons = new String[0];
     public static String[] customRangedWeapons = new String[0];
+    public static boolean debugLogging = false;
 
     public static void synchronizeConfiguration(File configFile) {
         if (configuration == null) {
@@ -283,6 +284,12 @@ public class Config {
             customRangedWeapons,
             "Registry names of custom ranged weapons in format 'modid:item_name'.");
 
+        debugLogging = configuration.getBoolean(
+            "debugLogging",
+            "client",
+            debugLogging,
+            "Write diagnostic messages to the log (off by default).");
+
         refreshWeaponCaches();
 
         if (configuration.hasChanged()) {
@@ -399,6 +406,8 @@ public class Config {
             .set(customTwoHandedWeapons);
         configuration.get("shield", "customRangedWeapons", new String[0], "Custom ranged weapons.")
             .set(customRangedWeapons);
+        configuration.get("client", "debugLogging", false, "Write diagnostic messages to the log.")
+            .set(debugLogging);
 
         configuration.save();
         refreshWeaponCaches();

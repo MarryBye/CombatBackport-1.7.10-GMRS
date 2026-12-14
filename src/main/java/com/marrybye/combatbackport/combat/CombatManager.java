@@ -247,6 +247,11 @@ public class CombatManager {
             if (shield.stackSize <= 0) {
                 player.renderBrokenItemStack(shield);
                 player.clearItemInUse();
+                player.worldObj.playSoundAtEntity(
+                    player,
+                    "combatbackport:item.shield.break",
+                    0.8F,
+                    0.8F + player.worldObj.rand.nextFloat() * 0.4F);
             }
         }
 
@@ -330,8 +335,11 @@ public class CombatManager {
             ((ICombatPlayer) player).setShieldCooldown(ticks);
         }
         player.clearItemInUse();
-        player.worldObj.playSoundAtEntity(player, "random.break", 0.9F, 0.8F);
-        player.worldObj.playSoundAtEntity(player, "random.anvil_land", 0.4F, 1.8F);
+        player.worldObj.playSoundAtEntity(
+            player,
+            "combatbackport:item.shield.break",
+            0.8F,
+            0.8F + player.worldObj.rand.nextFloat() * 0.4F);
 
         if (!player.worldObj.isRemote && player instanceof EntityPlayerMP) {
             CombatPacketHandler.INSTANCE.sendTo(new PacketShieldCooldown(ticks), (EntityPlayerMP) player);
