@@ -16,7 +16,7 @@ import cpw.mods.fml.common.event.FMLServerStartingEvent;
     name = "Combat Backport",
     guiFactory = "com.marrybye.combatbackport.client.CombatGuiFactory",
     acceptedMinecraftVersions = "[1.7.10]",
-    dependencies = "required-after:gtnhlib@[0.12.17,);required-after:configui;required-after:unimixins;"
+    dependencies = "required-after:gtnhlib@[0.12.17,);required-after:mbui;required-after:unimixins;"
         + "after:angelica;after:backhand")
 public class CombatBackport {
 

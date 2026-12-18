@@ -13,7 +13,7 @@
 		"logoFile": "logo.png",
 		"screenshots": [],
 		"parent": "",
-		"requiredMods": ["gtnhlib", "hodgepodge", "angelica", "lwjgl3ify", "configui"],
+		"requiredMods": ["gtnhlib", "hodgepodge", "angelica", "lwjgl3ify", "mbui"],
 		"dependencies": ["backhand", "NotEnoughItems", "TConstruct", "etfuturum"],
 		"dependants": [],
 		"useDependencyInformation": false

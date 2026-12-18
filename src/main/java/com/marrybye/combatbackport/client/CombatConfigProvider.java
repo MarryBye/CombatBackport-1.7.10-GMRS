@@ -6,12 +6,12 @@ import java.util.List;
 import com.marrybye.combatbackport.CombatBackport;
 import com.marrybye.combatbackport.Config;
 import com.marrybye.combatbackport.combat.AttackIndicatorMode;
-import com.marrybye.configui.api.ConfigCategory;
-import com.marrybye.configui.api.ConfigScreenBuilder;
-import com.marrybye.configui.api.ConfigScreenProvider;
-import com.marrybye.configui.ui.UiIcons;
+import com.marrybye.mbui.api.MbConfigCategory;
+import com.marrybye.mbui.api.MbConfigScreenBuilder;
+import com.marrybye.mbui.api.MbConfigScreenProvider;
+import com.marrybye.mbui.ui.UiIcons;
 
-public class CombatConfigProvider implements ConfigScreenProvider {
+public class CombatConfigProvider implements MbConfigScreenProvider {
 
     @Override
     public String getModId() {
@@ -24,8 +24,8 @@ public class CombatConfigProvider implements ConfigScreenProvider {
     }
 
     @Override
-    public void build(ConfigScreenBuilder builder) {
-        ConfigCategory client = builder.category("client", "config.combatbackport.category.client", UiIcons.COMPASS);
+    public void build(MbConfigScreenBuilder builder) {
+        MbConfigCategory client = builder.category("client", "config.combatbackport.category.client", UiIcons.COMPASS);
         builder.enumCycle(
             client,
             "config.combatbackport.attackIndicatorMode",
@@ -42,7 +42,7 @@ public class CombatConfigProvider implements ConfigScreenProvider {
             value -> Config.enableItemReequipAnimation = value,
             true);
 
-        ConfigCategory combat = builder
+        MbConfigCategory combat = builder
             .category("combat", "config.combatbackport.category.combat", UiIcons.DIAMOND_SWORD);
         builder.bool(
             combat,
@@ -122,7 +122,7 @@ public class CombatConfigProvider implements ConfigScreenProvider {
             value -> Config.enableModernProtection = value,
             true);
 
-        ConfigCategory shield = builder
+        MbConfigCategory shield = builder
             .category("shield", "config.combatbackport.category.shield", UiIcons.CRAFTING_TABLE);
         builder.bool(
             shield,
@@ -153,7 +153,7 @@ public class CombatConfigProvider implements ConfigScreenProvider {
             value -> Config.customRangedWeapons = split(value),
             "");
 
-        ConfigCategory enchantments = builder
+        MbConfigCategory enchantments = builder
             .category("enchantments", "config.combatbackport.category.enchantments", UiIcons.BOOK_ENCHANTED);
         builder.bool(
             enchantments,
@@ -188,7 +188,7 @@ public class CombatConfigProvider implements ConfigScreenProvider {
             0,
             255);
 
-        ConfigCategory hunger = builder.category("hunger", "config.combatbackport.category.hunger", UiIcons.PORKCHOP);
+        MbConfigCategory hunger = builder.category("hunger", "config.combatbackport.category.hunger", UiIcons.PORKCHOP);
         builder.bool(
             hunger,
             "config.combatbackport.enableModernHungerRegen",
@@ -262,7 +262,7 @@ public class CombatConfigProvider implements ConfigScreenProvider {
             1,
             20);
 
-        ConfigCategory weapons = builder
+        MbConfigCategory weapons = builder
             .category("weapons", "config.combatbackport.category.weapons", UiIcons.DIAMOND_SWORD);
         builder.string(
             weapons,
