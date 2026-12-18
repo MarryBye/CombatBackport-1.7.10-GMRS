@@ -21,7 +21,7 @@ below is mandatory: the mod does not work without it.
 | GTNHLib | 0.12.17 | [Modrinth](https://modrinth.com/mod/gtnhlib) |
 | Hodgepodge | 2.8.23 | [Modrinth](https://modrinth.com/mod/hodgepodge) |
 | Angelica | 2.2.52 | [Modrinth](https://modrinth.com/mod/angelica) |
-| MBUI | 2.0.0 | [GitHub releases](https://github.com/MarryBye/MBUI-1.7.10-GMRS/releases) |
+| MBUI | 2.1.0 | [GitHub releases](https://github.com/MarryBye/MBUI-1.7.10-GMRS/releases) |
 
 lwjgl3ify provides the Java 25 runtime and UniMixins provides Mixin; neither can be skipped. MBUI is our own
 library, so download the release jar rather than adding it as a Gradle dependency.
