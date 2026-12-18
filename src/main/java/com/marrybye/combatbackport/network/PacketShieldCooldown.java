@@ -4,6 +4,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.item.ItemStack;
 
 import com.marrybye.combatbackport.api.ICombatPlayer;
+import com.marrybye.combatbackport.combat.ItemUseAccess;
 import com.marrybye.combatbackport.combat.item.ItemShield;
 
 import cpw.mods.fml.common.network.simpleimpl.IMessage;
@@ -43,7 +44,7 @@ public class PacketShieldCooldown implements IMessage {
                 ((ICombatPlayer) mc.thePlayer).setShieldCooldown(message.ticks);
                 // The server already stopped using the shield; mirror that on the client so the blocking pose drops
                 // for the duration of the disable cooldown. Do not interrupt a different item the player switched to.
-                ItemStack inUse = mc.thePlayer.getItemInUse();
+                ItemStack inUse = ItemUseAccess.getInUse(mc.thePlayer);
                 if (inUse != null && inUse.getItem() instanceof ItemShield) {
                     mc.thePlayer.clearItemInUse();
                 }

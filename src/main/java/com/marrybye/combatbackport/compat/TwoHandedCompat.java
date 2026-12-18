@@ -20,6 +20,7 @@ import net.minecraft.nbt.NBTTagCompound;
 
 import com.marrybye.combatbackport.Config;
 import com.marrybye.combatbackport.api.ICombatPlayer;
+import com.marrybye.combatbackport.combat.ItemUseAccess;
 import com.marrybye.combatbackport.combat.WeaponRegistry;
 import com.marrybye.combatbackport.combat.item.ItemShield;
 
@@ -489,7 +490,7 @@ public class TwoHandedCompat {
 
         // Player is actively using a two-handed or ranged item
         if (player != null && player.isUsingItem()) {
-            ItemStack inUse = player.getItemInUse();
+            ItemStack inUse = ItemUseAccess.getInUse(player);
             if (inUse != null && (isTwoHanded(inUse) || isRangedWeapon(inUse))) {
                 return true;
             }
@@ -532,7 +533,7 @@ public class TwoHandedCompat {
             }
 
             // Actively using mainhand item: cannot block
-            if (player.isUsingItem() && player.getItemInUse() != shieldStack) {
+            if (player.isUsingItem() && ItemUseAccess.getInUse(player) != shieldStack) {
                 return false;
             }
 

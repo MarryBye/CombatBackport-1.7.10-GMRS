@@ -168,7 +168,7 @@ public class CombatManager {
         if (player == null || !player.isUsingItem()) {
             return null;
         }
-        ItemStack itemInUse = player.getItemInUse();
+        ItemStack itemInUse = ItemUseAccess.getInUse(player);
         if (itemInUse == null || !(itemInUse.getItem() instanceof ItemShield)) {
             return null;
         }

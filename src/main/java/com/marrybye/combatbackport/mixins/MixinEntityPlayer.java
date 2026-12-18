@@ -26,11 +26,12 @@ import com.marrybye.combatbackport.CombatBackport;
 import com.marrybye.combatbackport.Config;
 import com.marrybye.combatbackport.api.ICombatPlayer;
 import com.marrybye.combatbackport.combat.CombatManager;
+import com.marrybye.combatbackport.combat.ItemUseAccess;
 import com.marrybye.combatbackport.combat.WeaponRegistry;
 import com.marrybye.combatbackport.combat.item.ItemShield;
 
 @Mixin(EntityPlayer.class)
-public abstract class MixinEntityPlayer extends EntityLivingBase implements ICombatPlayer {
+public abstract class MixinEntityPlayer extends EntityLivingBase implements ICombatPlayer, ItemUseAccess {
 
     @Shadow
     public InventoryPlayer inventory;
@@ -39,7 +40,7 @@ public abstract class MixinEntityPlayer extends EntityLivingBase implements ICom
     public abstract ItemStack getCurrentEquippedItem();
 
     @Shadow
-    public abstract ItemStack getItemInUse();
+    private ItemStack itemInUse;
 
     @Shadow
     private int itemInUseCount;
@@ -292,8 +293,13 @@ public abstract class MixinEntityPlayer extends EntityLivingBase implements ICom
     }
 
     @Override
+    public ItemStack combatbackport$getItemInUse() {
+        return this.itemInUse;
+    }
+
+    @Override
     public int getShieldBlockTicks() {
-        ItemStack inUse = this.getItemInUse();
+        ItemStack inUse = this.itemInUse;
         if (inUse == null || !(inUse.getItem() instanceof ItemShield)) {
             return 0;
         }
@@ -331,7 +337,7 @@ public abstract class MixinEntityPlayer extends EntityLivingBase implements ICom
         at = @At(value = "INVOKE", target = "Lnet/minecraft/entity/player/EntityPlayer;isBlocking()Z"))
     private boolean combatbackport$skipLegacyShieldHalving(EntityPlayer player, Operation<Boolean> original) {
         if (Config.enableShield) {
-            ItemStack inUse = this.getItemInUse();
+            ItemStack inUse = this.itemInUse;
             if (inUse != null && inUse.getItem() instanceof ItemShield) {
                 return false;
             }

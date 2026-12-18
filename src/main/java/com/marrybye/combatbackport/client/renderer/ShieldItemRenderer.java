@@ -13,6 +13,7 @@ import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 
 import com.marrybye.combatbackport.client.model.ModelShield;
+import com.marrybye.combatbackport.combat.ItemUseAccess;
 import com.marrybye.combatbackport.combat.item.ItemShield;
 import com.marrybye.combatbackport.compat.TwoHandedCompat;
 
@@ -183,9 +184,9 @@ public class ShieldItemRenderer implements IItemRenderer {
             ItemStack mainHand = null;
             if (entity instanceof EntityPlayer) {
                 EntityPlayer player = (EntityPlayer) entity;
+                ItemStack inUse = ItemUseAccess.getInUse(player);
                 isBlocking = player.isUsingItem()
-                    && (player.getItemInUse() == item || (player.getItemInUse() != null && player.getItemInUse()
-                        .getItem() instanceof ItemShield));
+                    && (inUse == item || (inUse != null && inUse.getItem() instanceof ItemShield));
                 mainHand = TwoHandedCompat.getMainHandItem(player);
                 isOffhand = TwoHandedCompat.isOffhand(player, item);
             }
@@ -252,9 +253,9 @@ public class ShieldItemRenderer implements IItemRenderer {
                     GL11.glPopMatrix();
                     return;
                 }
+                ItemStack inUse = ItemUseAccess.getInUse(player);
                 isBlocking = player.isUsingItem()
-                    && (player.getItemInUse() == item || (player.getItemInUse() != null && player.getItemInUse()
-                        .getItem() instanceof ItemShield));
+                    && (inUse == item || (inUse != null && inUse.getItem() instanceof ItemShield));
             }
 
             if (isBlocking) {
