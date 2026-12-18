@@ -72,3 +72,12 @@ dependencies {
     compileOnly("com.github.GTNewHorizons:Backhand:1.9.0:dev")
     devOnlyNonPublishable("com.github.GTNewHorizons:NotEnoughItems:2.9.29-GTNH:dev")
 }
+// Angelica is a client-side renderer. Keep it on the dev client classpath but exclude it from the dev dedicated
+// server, where its ThreadedBlockData mixin crashes during bootstrap.
+tasks.withType(org.gradle.api.tasks.JavaExec).configureEach { task ->
+    if (task.name.startsWith("runServer")) {
+        task.doFirst {
+            classpath = classpath.filter { file -> !file.name.toLowerCase().startsWith("angelica-") }
+        }
+    }
+}
