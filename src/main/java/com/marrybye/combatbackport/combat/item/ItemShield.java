@@ -57,7 +57,7 @@ public class ItemShield extends Item {
 
     @Override
     public int getItemEnchantability() {
-        return 14;
+        return 0;
     }
 
     @Override

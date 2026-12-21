@@ -2,9 +2,12 @@ package com.marrybye.combatbackport.mixins;
 
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.SharedMonsterAttributes;
 import net.minecraft.entity.ai.attributes.IAttributeInstance;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.InventoryPlayer;
+import net.minecraft.item.EnumAction;
+import net.minecraft.item.ItemArmor;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.ItemSword;
 import net.minecraft.potion.Potion;
@@ -12,6 +15,7 @@ import net.minecraft.potion.PotionEffect;
 import net.minecraft.util.DamageSource;
 import net.minecraft.util.MathHelper;
 import net.minecraft.world.World;
+import net.minecraftforge.common.ISpecialArmor;
 
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -27,11 +31,14 @@ import com.marrybye.combatbackport.Config;
 import com.marrybye.combatbackport.api.ICombatPlayer;
 import com.marrybye.combatbackport.combat.CombatManager;
 import com.marrybye.combatbackport.combat.ItemUseAccess;
+import com.marrybye.combatbackport.combat.MovementAccess;
 import com.marrybye.combatbackport.combat.WeaponRegistry;
 import com.marrybye.combatbackport.combat.item.ItemShield;
+import com.marrybye.combatbackport.compat.TwoHandedCompat;
 
 @Mixin(EntityPlayer.class)
-public abstract class MixinEntityPlayer extends EntityLivingBase implements ICombatPlayer, ItemUseAccess {
+public abstract class MixinEntityPlayer extends EntityLivingBase
+    implements ICombatPlayer, ItemUseAccess, MovementAccess {
 
     @Shadow
     public InventoryPlayer inventory;
@@ -54,6 +61,30 @@ public abstract class MixinEntityPlayer extends EntityLivingBase implements ICom
     @Unique
     private int combatbackport$shieldCooldown = 0;
 
+    @Unique
+    private boolean combatbackport$attackScalingHandled = false;
+
+    @Unique
+    private float combatbackport$currentAttackCharge = -1.0F;
+
+    @Unique
+    private float combatbackport$baseAttackDamage = 0.0F;
+
+    @Unique
+    private double combatbackport$lastHorizontalMoveSq = 0.0D;
+
+    @Unique
+    private double combatbackport$lastTickX;
+
+    @Unique
+    private double combatbackport$lastTickZ;
+
+    @Unique
+    private boolean combatbackport$hasLastTickPos = false;
+
+    @Unique
+    private int combatbackport$lastSyncedShieldHand = 0;
+
     public MixinEntityPlayer(World world) {
         super(world);
     }
@@ -71,6 +102,7 @@ public abstract class MixinEntityPlayer extends EntityLivingBase implements ICom
             if (this.combatbackport$lastSelectedSlot != this.inventory.currentItem) {
                 this.combatbackport$lastSelectedSlot = this.inventory.currentItem;
                 this.combatbackport$ticksSinceLastSwing = 0;
+                CombatManager.syncCooldownToClient((EntityPlayer) (Entity) this);
             }
         }
     }
@@ -81,19 +113,33 @@ public abstract class MixinEntityPlayer extends EntityLivingBase implements ICom
         if (this.combatbackport$shieldCooldown > 0) {
             this.combatbackport$shieldCooldown--;
         }
+        if (!this.combatbackport$hasLastTickPos) {
+            this.combatbackport$lastTickX = this.posX;
+            this.combatbackport$lastTickZ = this.posZ;
+            this.combatbackport$hasLastTickPos = true;
+            this.combatbackport$lastHorizontalMoveSq = 0.0D;
+        } else {
+            double dx = this.posX - this.combatbackport$lastTickX;
+            double dz = this.posZ - this.combatbackport$lastTickZ;
+            this.combatbackport$lastHorizontalMoveSq = dx * dx + dz * dz;
+            this.combatbackport$lastTickX = this.posX;
+            this.combatbackport$lastTickZ = this.posZ;
+        }
         this.combatbackport$checkSlotChange();
 
-        if (this.isPotionActive(Potion.digSlowdown)) {
-            ItemStack held = this.getHeldItem();
-            if (held != null && held.getItem() != null
-                && held.getItem()
-                    .getClass()
-                    .getSimpleName()
-                    .contains("Cleaver")) {
-                PotionEffect effect = this.getActivePotionEffect(Potion.digSlowdown);
-                if (effect != null && effect.getDuration() <= 20) {
-                    this.removePotionEffect(Potion.digSlowdown.id);
-                }
+        if (this.itemInUse != null && this.itemInUse.getItem() instanceof ItemShield) {
+            EntityPlayer player = (EntityPlayer) (Entity) this;
+            if (this.combatbackport$shieldCooldown > 0 || !TwoHandedCompat.canUseShield(player, this.itemInUse)) {
+                player.clearItemInUse();
+            }
+        }
+
+        if (!this.worldObj.isRemote) {
+            EntityPlayer player = (EntityPlayer) (Entity) this;
+            int syncHand = CombatManager.getRaisedShieldHand(player);
+            if (syncHand != this.combatbackport$lastSyncedShieldHand) {
+                this.combatbackport$lastSyncedShieldHand = syncHand;
+                CombatManager.broadcastShieldState(player, syncHand);
             }
         }
     }
@@ -123,9 +169,22 @@ public abstract class MixinEntityPlayer extends EntityLivingBase implements ICom
         this.combatbackport$ticksSinceLastSwing = ticks;
     }
 
+    @Inject(method = "applyEntityAttributes", at = @At("RETURN"))
+    private void combatbackport$registerAttackSpeedAttribute(CallbackInfo ci) {
+        if (this.getAttributeMap()
+            .getAttributeInstanceByName(CombatBackport.ATTACK_SPEED.getAttributeUnlocalizedName()) == null) {
+            this.getAttributeMap()
+                .registerAttribute(CombatBackport.ATTACK_SPEED);
+        }
+    }
+
     @Override
     public float getAttackCooldownPeriod() {
         float speed = WeaponRegistry.getAttackSpeed(this.getCurrentEquippedItem());
+        IAttributeInstance attackSpeed = this.getEntityAttribute(CombatBackport.ATTACK_SPEED);
+        if (attackSpeed != null) {
+            speed += (float) (attackSpeed.getAttributeValue() - CombatBackport.ATTACK_SPEED.getDefaultValue());
+        }
 
         // Apply Haste (+10% per level) and Mining Fatigue (-10% per level)
         float speedMultiplier = 1.0F;
@@ -152,9 +211,20 @@ public abstract class MixinEntityPlayer extends EntityLivingBase implements ICom
         return 20.0F / speed;
     }
 
+    @Unique
+    private float combatbackport$getAttackCharge() {
+        if (this.combatbackport$currentAttackCharge < 0.0F) {
+            this.combatbackport$currentAttackCharge = this.getCooledAttackStrength(0.5F);
+        }
+        return this.combatbackport$currentAttackCharge;
+    }
+
     @Inject(method = "attackTargetEntityWithCurrentItem", at = @At("HEAD"))
     private void combatbackport$beforeAttack(Entity targetEntity, CallbackInfo ci) {
         this.combatbackport$checkSlotChange();
+        this.combatbackport$currentAttackCharge = -1.0F;
+        this.combatbackport$baseAttackDamage = 0.0F;
+        this.combatbackport$attackScalingHandled = false;
     }
 
     @WrapOperation(
@@ -164,11 +234,11 @@ public abstract class MixinEntityPlayer extends EntityLivingBase implements ICom
             target = "Lnet/minecraft/entity/ai/attributes/IAttributeInstance;getAttributeValue()D"))
     private double combatbackport$scaleAttackDamage(IAttributeInstance instance, Operation<Double> original) {
         double baseDamage = original.call(instance);
+        this.combatbackport$baseAttackDamage = (float) baseDamage;
         if (!Config.enableAttackCooldown || !Config.enableDamageScaling) {
             return baseDamage;
         }
-        float charge = this.getCooledAttackStrength(0.5F);
-        this.combatbackport$attackScalingHandled = true;
+        float charge = combatbackport$getAttackCharge();
         return (double) CombatManager.getScaledDamage((float) baseDamage, charge);
     }
 
@@ -183,8 +253,7 @@ public abstract class MixinEntityPlayer extends EntityLivingBase implements ICom
         if (!Config.enableAttackCooldown || !Config.enableDamageScaling) {
             return modifier;
         }
-        float charge = this.getCooledAttackStrength(0.5F);
-        return modifier * charge;
+        return modifier * combatbackport$getAttackCharge();
     }
 
     @WrapOperation(
@@ -198,8 +267,10 @@ public abstract class MixinEntityPlayer extends EntityLivingBase implements ICom
         if (!Config.enableKnockbackScaling) {
             return true;
         }
-        float charge = this.getCooledAttackStrength(0.5F);
-        return !Config.enableAttackCooldown || charge > 0.9F;
+        if (!Config.enableAttackCooldown) {
+            return true;
+        }
+        return combatbackport$getAttackCharge() > 0.9F;
     }
 
     @WrapOperation(
@@ -214,13 +285,19 @@ public abstract class MixinEntityPlayer extends EntityLivingBase implements ICom
             return true;
         }
         if (potion == Potion.blindness) {
-            float charge = this.getCooledAttackStrength(0.5F);
-            boolean isFullyCharged = !Config.enableAttackCooldown || charge > 0.9F;
+            boolean isFullyCharged = !Config.enableAttackCooldown || combatbackport$getAttackCharge() > 0.9F;
             if (!isFullyCharged || this.isSprinting()) {
                 return true; // pretend blindness is active to cancel critical hit
             }
         }
         return false;
+    }
+
+    @Unique
+    private void combatbackport$playAttackSound(String sound, float volume, float pitch) {
+        if (!this.worldObj.isRemote) {
+            this.worldObj.playSoundAtEntity((EntityPlayer) (Entity) this, sound, volume, pitch);
+        }
     }
 
     @WrapOperation(
@@ -230,7 +307,7 @@ public abstract class MixinEntityPlayer extends EntityLivingBase implements ICom
             target = "Lnet/minecraft/entity/Entity;attackEntityFrom(Lnet/minecraft/util/DamageSource;F)Z"))
     private boolean combatbackport$handleAttackSuccess(Entity target, DamageSource source, float amount,
         Operation<Boolean> original) {
-        float charge = this.getCooledAttackStrength(0.5F);
+        float charge = combatbackport$getAttackCharge();
         boolean isFullyCharged = !Config.enableAttackCooldown || charge > 0.9F;
         boolean isCritical = this.fallDistance > 0.0F && !this.onGround
             && !this.isOnLadder()
@@ -241,10 +318,9 @@ public abstract class MixinEntityPlayer extends EntityLivingBase implements ICom
             && isFullyCharged
             && target instanceof EntityLivingBase;
 
-        // 26.4 checks the horizontal movement speed against 2.5x the movement speed attribute.
+        // 26.4 checks the horizontal movement per tick against (movement speed * 2.5).
         double maxSweepSpeed = this.getAIMoveSpeed() * 2.5D;
-        double movementSq = this.motionX * this.motionX + this.motionZ * this.motionZ;
-        boolean slowEnoughForSweep = movementSq < maxSweepSpeed * maxSweepSpeed;
+        boolean slowEnoughForSweep = this.combatbackport$lastHorizontalMoveSq < maxSweepSpeed * maxSweepSpeed;
 
         ItemStack stack = this.getCurrentEquippedItem();
         boolean canSweep = Config.enableSweepAttack && isFullyCharged
@@ -253,9 +329,18 @@ public abstract class MixinEntityPlayer extends EntityLivingBase implements ICom
             && this.onGround
             && slowEnoughForSweep
             && WeaponRegistry.canSweep(stack);
+        float baseDamage = this.combatbackport$baseAttackDamage;
+        if (baseDamage <= 0.0F) {
+            baseDamage = (float) this.getEntityAttribute(SharedMonsterAttributes.attackDamage)
+                .getAttributeValue();
+        }
+        boolean knockbackAttack = this.isSprinting() && isFullyCharged;
+        if (!Config.enableKnockbackScaling && this.isSprinting()) {
+            knockbackAttack = true;
+        }
 
-        if (CombatBackport.LOG.isDebugEnabled()) {
-            CombatBackport.LOG.debug(
+        if (Config.enableDebugLogging) {
+            CombatBackport.LOG.info(
                 String.format(
                     "[Combat] Attacker: %s -> Target: %s | Cooldown Charge: %.2f (FullyCharged: %b) | Dealt Damage: %.2f | Critical: %b | Sweep: %b | Item: %s",
                     this.getCommandSenderName(),
@@ -269,17 +354,120 @@ public abstract class MixinEntityPlayer extends EntityLivingBase implements ICom
                     stack != null ? stack.getDisplayName() : "Empty Hand"));
         }
 
-        boolean success = original.call(target, source, amount);
-        if (success && canSweep) {
-            CombatManager.performSweepAttack((EntityPlayer) (Object) this, target, stack, charge);
+        this.combatbackport$attackScalingHandled = true;
+        try {
+            // 26.4 resets the attack strength ticker before applying the hit.
+            this.resetAttackCooldown();
+            CombatManager.syncCooldownToClient((EntityPlayer) (Entity) this);
+
+            boolean success = original.call(target, source, amount);
+            if (success) {
+                if (knockbackAttack) {
+                    combatbackport$playAttackSound("combatbackport:entity.player.attack.knockback", 1.0F, 1.0F);
+                } else if (isCritical) {
+                    combatbackport$playAttackSound("combatbackport:entity.player.attack.crit", 1.0F, 1.0F);
+                } else if (!canSweep) {
+                    combatbackport$playAttackSound(
+                        isFullyCharged ? "combatbackport:entity.player.attack.strong"
+                            : "combatbackport:entity.player.attack.weak",
+                        1.0F,
+                        1.0F);
+                }
+                if (canSweep) {
+                    CombatManager.performSweepAttack((EntityPlayer) (Entity) this, target, stack, charge, baseDamage);
+                }
+            } else if (!CombatManager.consumeShieldBlocked((EntityPlayer) (Entity) this)) {
+                combatbackport$playAttackSound("combatbackport:entity.player.attack.nodamage", 1.0F, 1.0F);
+            }
+            return success;
+        } finally {
+            this.combatbackport$attackScalingHandled = false;
         }
-        return success;
     }
 
     @Inject(method = "attackTargetEntityWithCurrentItem", at = @At("RETURN"))
     private void combatbackport$afterAttack(Entity targetEntity, CallbackInfo ci) {
-        this.resetAttackCooldown();
         this.combatbackport$attackScalingHandled = false;
+        this.combatbackport$currentAttackCharge = -1.0F;
+        this.combatbackport$baseAttackDamage = 0.0F;
+    }
+
+    @WrapOperation(
+        method = "onLivingUpdate",
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/entity/player/EntityPlayer;heal(F)V"))
+    private void combatbackport$modernPeacefulRegen(EntityPlayer player, float amount, Operation<Void> original) {
+        if (Config.enableModernHungerRegen) {
+            // 26.4 handles Peaceful regeneration in ServerPlayer.tickRegeneration every 20 ticks; the modern
+            // FoodStats update performs that restore and refreshes saturation/food as well.
+            return;
+        }
+        original.call(player, amount);
+    }
+
+    @WrapOperation(
+        method = "attackTargetEntityWithCurrentItem",
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/entity/player/EntityPlayer;addExhaustion(F)V"))
+    private void combatbackport$modernAttackExhaustion(EntityPlayer player, float exhaustion,
+        Operation<Void> original) {
+        if (Config.enableModernHungerExhaustion && exhaustion == 0.3F) {
+            exhaustion = 0.1F;
+        }
+        original.call(player, exhaustion);
+    }
+
+    @WrapOperation(
+        method = "jump",
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/entity/player/EntityPlayer;addExhaustion(F)V"))
+    private void combatbackport$modernJumpExhaustion(EntityPlayer player, float exhaustion, Operation<Void> original) {
+        if (Config.enableModernHungerExhaustion) {
+            if (exhaustion == 0.8F) {
+                exhaustion = 0.2F;
+            } else if (exhaustion == 0.2F) {
+                exhaustion = 0.05F;
+            }
+        }
+        original.call(player, exhaustion);
+    }
+
+    @WrapOperation(
+        method = "addMovementStat",
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/entity/player/EntityPlayer;addExhaustion(F)V", ordinal = 0))
+    private void combatbackport$modernDiveExhaustion(EntityPlayer player, float exhaustion, Operation<Void> original) {
+        if (Config.enableModernHungerExhaustion) {
+            exhaustion = exhaustion * (0.01F / 0.015F);
+        }
+        original.call(player, exhaustion);
+    }
+
+    @WrapOperation(
+        method = "addMovementStat",
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/entity/player/EntityPlayer;addExhaustion(F)V", ordinal = 1))
+    private void combatbackport$modernSwimExhaustion(EntityPlayer player, float exhaustion, Operation<Void> original) {
+        if (Config.enableModernHungerExhaustion) {
+            exhaustion = exhaustion * (0.01F / 0.015F);
+        }
+        original.call(player, exhaustion);
+    }
+
+    @WrapOperation(
+        method = "addMovementStat",
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/entity/player/EntityPlayer;addExhaustion(F)V", ordinal = 3))
+    private void combatbackport$modernWalkExhaustion(EntityPlayer player, float exhaustion, Operation<Void> original) {
+        if (Config.enableModernHungerExhaustion) {
+            exhaustion = 0.0F;
+        }
+        original.call(player, exhaustion);
+    }
+
+    @WrapOperation(
+        method = "damageEntity",
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/util/DamageSource;getHungerDamage()F"))
+    private float combatbackport$modernDamageExhaustion(DamageSource source, Operation<Float> original) {
+        float value = original.call(source);
+        if (Config.enableModernHungerExhaustion && value == 0.3F) {
+            return 0.1F;
+        }
+        return value;
     }
 
     @Override
@@ -306,8 +494,16 @@ public abstract class MixinEntityPlayer extends EntityLivingBase implements ICom
         return inUse.getMaxItemUseDuration() - this.itemInUseCount;
     }
 
-    @Unique
-    private boolean combatbackport$attackScalingHandled = false;
+    @Override
+    public double combatbackport$getLastHorizontalMoveSq() {
+        return this.combatbackport$lastHorizontalMoveSq;
+    }
+
+    @Override
+    public void combatbackport$resetMovementTracking() {
+        this.combatbackport$hasLastTickPos = false;
+        this.combatbackport$lastHorizontalMoveSq = 0.0D;
+    }
 
     @Override
     public boolean isAttackScalingHandled() {
@@ -321,10 +517,70 @@ public abstract class MixinEntityPlayer extends EntityLivingBase implements ICom
 
     @Inject(method = "setItemInUse", at = @At("HEAD"), cancellable = true)
     private void combatbackport$preventSwordBlockInUse(ItemStack stack, int duration, CallbackInfo ci) {
-        // 1.9+ removed vanilla sword blocking. Only ItemSword is affected; other mods' blocking items keep working.
-        if (Config.disableSwordBlocking && stack != null && stack.getItem() instanceof ItemSword) {
+        // 1.9+ removed vanilla sword blocking. Only cancel actual blocking; modded sword right-click abilities stay
+        // intact.
+        if (!Config.disableSwordBlocking || stack == null || !(stack.getItem() instanceof ItemSword)) {
+            return;
+        }
+        boolean plainSword = stack.getItem()
+            .getClass() == ItemSword.class;
+        boolean blockingAction = stack.getItem()
+            .getItemUseAction(stack) == EnumAction.block;
+        if (plainSword || blockingAction) {
             ci.cancel();
         }
+    }
+
+    /**
+     * Replaces the 1.7.10 flat armor calculation for player damage with the 26.4 formula. Mods implementing
+     * {@link ISpecialArmor} keep the Forge contract and are delegated to the original implementation.
+     */
+    @WrapOperation(
+        method = "damageEntity",
+        at = @At(
+            value = "INVOKE",
+            target = "Lnet/minecraftforge/common/ISpecialArmor$ArmorProperties;ApplyArmor(Lnet/minecraft/entity/EntityLivingBase;[Lnet/minecraft/item/ItemStack;Lnet/minecraft/util/DamageSource;D)F"))
+    private float combatbackport$applyModernArmor(EntityLivingBase entity, ItemStack[] inventory, DamageSource source,
+        double damage, Operation<Float> original) {
+        if (!Config.enableModernArmorSystem || source.isUnblockable()) {
+            return original.call(entity, inventory, source, damage);
+        }
+        if (inventory == null) {
+            return (float) damage;
+        }
+        ItemStack[] specialInventory = null;
+        for (int i = 0; i < inventory.length; i++) {
+            ItemStack stack = inventory[i];
+            if (stack != null && stack.getItem() instanceof ISpecialArmor) {
+                if (specialInventory == null) {
+                    specialInventory = new ItemStack[inventory.length];
+                }
+                specialInventory[i] = stack;
+            }
+        }
+        float remainingDamage = (float) damage;
+        if (specialInventory != null) {
+            remainingDamage = original.call(entity, specialInventory, source, damage);
+        }
+        if (remainingDamage <= 0.0F) {
+            return 0.0F;
+        }
+        float armor = 0.0F;
+        float toughness = 0.0F;
+        int itemDamage = Math.max(1, (int) (remainingDamage / 4.0F));
+        for (int i = 0; i < inventory.length; i++) {
+            ItemStack stack = inventory[i];
+            if (stack != null && stack.getItem() instanceof ItemArmor && !(stack.getItem() instanceof ISpecialArmor)) {
+                ItemArmor armorItem = (ItemArmor) stack.getItem();
+                armor += (float) armorItem.damageReduceAmount;
+                toughness += CombatManager.getArmorToughness(stack);
+                stack.damageItem(itemDamage, entity);
+                if (stack.stackSize <= 0) {
+                    inventory[i] = null;
+                }
+            }
+        }
+        return CombatManager.applyModernArmorFormula(remainingDamage, armor, toughness);
     }
 
     /**

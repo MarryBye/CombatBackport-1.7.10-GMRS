@@ -48,4 +48,12 @@ public class EnchantmentMending extends Enchantment {
     public boolean isAllowedOnBooks() {
         return true;
     }
+
+    @Override
+    public boolean canApplyTogether(Enchantment other) {
+        if (other == Enchantment.infinity) {
+            return false;
+        }
+        return super.canApplyTogether(other);
+    }
 }

@@ -24,12 +24,10 @@ import com.marrybye.combatbackport.combat.ItemUseAccess;
 import com.marrybye.combatbackport.combat.WeaponRegistry;
 import com.marrybye.combatbackport.combat.item.ItemShield;
 
-import cpw.mods.fml.common.Loader;
-
 public class TwoHandedCompat {
 
-    private static final Map<Item, Boolean> CACHED_TWO_HANDED = new HashMap<>();
-    private static final Map<Item, Boolean> CACHED_RANGED = new HashMap<>();
+    private static final Map<String, Boolean> CACHED_TWO_HANDED = new HashMap<>();
+    private static final Map<String, Boolean> CACHED_RANGED = new HashMap<>();
     private static final Map<Class<?>, Method> CACHED_METHODS = new HashMap<>();
     private static final Method NO_METHOD;
 
@@ -51,6 +49,13 @@ public class TwoHandedCompat {
         CACHED_TWO_HANDED.clear();
         CACHED_RANGED.clear();
         CACHED_METHODS.clear();
+    }
+
+    private static String cacheKey(ItemStack stack) {
+        Item item = stack.getItem();
+        String regName = WeaponRegistry.getItemRegistryName(item);
+        String base = regName != null ? regName : "item#" + System.identityHashCode(item);
+        return item.getHasSubtypes() ? base + "@" + stack.getItemDamage() : base;
     }
 
     public static void init(String[] twoHanded, String[] ranged) {
@@ -114,13 +119,14 @@ public class TwoHandedCompat {
         }
 
         // 3. Cache check
-        Boolean cached = CACHED_TWO_HANDED.get(item);
+        String key = cacheKey(stack);
+        Boolean cached = CACHED_TWO_HANDED.get(key);
         if (cached != null) {
             return cached;
         }
 
         boolean result = calculateIsTwoHanded(item, stack, regName);
-        CACHED_TWO_HANDED.put(item, result);
+        CACHED_TWO_HANDED.put(key, result);
         return result;
     }
 
@@ -257,13 +263,14 @@ public class TwoHandedCompat {
         } catch (Throwable ignored) {}
 
         // 3. Cache check
-        Boolean cached = CACHED_RANGED.get(item);
+        String key = cacheKey(stack);
+        Boolean cached = CACHED_RANGED.get(key);
         if (cached != null) {
             return cached;
         }
 
         boolean result = calculateIsRanged(item, stack, regName);
-        CACHED_RANGED.put(item, result);
+        CACHED_RANGED.put(key, result);
         return result;
     }
 
@@ -412,32 +419,13 @@ public class TwoHandedCompat {
         if (player == null) {
             return null;
         }
-        if (Loader.isModLoaded("backhand")) {
-            try {
-                if (BackhandHelper.isUsingOffhand(player)) {
-                    ItemStack main = BackhandHelper.getMainhand(player);
-                    if (main != null) {
-                        return main;
-                    }
-                }
-            } catch (Throwable ignored) {}
+        if (BackhandCompat.isUsingOffhand(player)) {
+            ItemStack main = BackhandCompat.getMainhandItem(player);
+            if (main != null) {
+                return main;
+            }
         }
         return player.getHeldItem();
-    }
-
-    /**
-     * Gets the player's offhand item (Backhand mod support).
-     */
-    public static ItemStack getOffHandItem(EntityPlayer player) {
-        if (player == null) {
-            return null;
-        }
-        if (Loader.isModLoaded("backhand")) {
-            try {
-                return BackhandHelper.getOffhand(player);
-            } catch (Throwable ignored) {}
-        }
-        return null;
     }
 
     /**
@@ -447,24 +435,18 @@ public class TwoHandedCompat {
         if (player == null || stack == null) {
             return false;
         }
-        if (Loader.isModLoaded("backhand")) {
-            try {
-                if (BackhandHelper.isUsingOffhand(player)) {
-                    return true;
-                }
-                ItemStack offhand = BackhandHelper.getOffhand(player);
-                if (offhand == stack) {
-                    return true;
-                }
-                if (offhand != null && ItemStack.areItemStacksEqual(offhand, stack)) {
-                    ItemStack main = getMainHandItem(player);
-                    if (main != stack) {
-                        return true;
-                    }
-                }
-            } catch (Throwable ignored) {}
+        ItemStack main = getMainHandItem(player);
+        if (main == stack) {
+            return false;
         }
-        return false;
+        ItemStack offhand = BackhandCompat.getOffhandItem(player);
+        if (offhand == null) {
+            return false;
+        }
+        if (offhand == stack) {
+            return true;
+        }
+        return ItemStack.areItemStacksEqual(offhand, stack);
     }
 
     /**
@@ -527,18 +509,16 @@ public class TwoHandedCompat {
                 return false;
             }
 
-            // Mainhand weapon or item has an active right-click ability: mainhand takes priority
-            if (hasRightClickAbility(mainHand)) {
+            // Food/drink that the player can consume, throwables, bows, and other unconditional use items take
+            // priority. Context interaction items (blocks, hoes, shears, flint and steel, buckets, leads, name tags)
+            // yield to the shield when used in the air; Backhand already tries the main hand first on a targeted
+            // block/entity.
+            if (hasRightClickAbility(player, mainHand)) {
                 return false;
             }
 
             // Actively using mainhand item: cannot block
             if (player.isUsingItem() && ItemUseAccess.getInUse(player) != shieldStack) {
-                return false;
-            }
-
-            // Mainhand has food/drink that player can consume: food takes priority
-            if (isFoodOrDrink(mainHand) && canPlayerConsume(player, mainHand)) {
                 return false;
             }
         }
@@ -547,14 +527,23 @@ public class TwoHandedCompat {
     }
 
     /**
-     * Checks if the given main-hand item has an active right-click ability or action
-     * that should take priority over offhand shield blocking.
+     * Checks if the given main-hand item has an active right-click ability or action that should take priority over
+     * offhand shield blocking.
      */
     public static boolean hasRightClickAbility(ItemStack stack) {
+        return hasRightClickAbility(null, stack);
+    }
+
+    public static boolean hasRightClickAbility(EntityPlayer player, ItemStack stack) {
         if (stack == null || stack.getItem() == null) {
             return false;
         }
         Item item = stack.getItem();
+
+        // Food and drink that the player can actually consume take priority.
+        if (isFoodOrDrink(stack) && (player == null || canPlayerConsume(player, stack))) {
+            return true;
+        }
 
         // TiC weapons with special right-click abilities
         String simpleName = item.getClass()
@@ -566,22 +555,16 @@ public class TwoHandedCompat {
             return true;
         }
 
-        // Ranged weapons
-        if (isRangedWeapon(stack)) {
+        // Two-handed and ranged weapons
+        if (isTwoHanded(stack) || isRangedWeapon(stack)) {
             return true;
         }
 
-        // Throwables, tools, and interactive vanilla items
+        // Unconditional throwables and fishing rod
         if (item instanceof net.minecraft.item.ItemEnderPearl || item instanceof net.minecraft.item.ItemExpBottle
             || item instanceof net.minecraft.item.ItemSnowball
             || item instanceof net.minecraft.item.ItemEgg
             || item instanceof net.minecraft.item.ItemFishingRod
-            || item instanceof net.minecraft.item.ItemFlintAndSteel
-            || item instanceof net.minecraft.item.ItemHoe
-            || item instanceof net.minecraft.item.ItemShears
-            || item instanceof net.minecraft.item.ItemBucket
-            || item instanceof net.minecraft.item.ItemLead
-            || item instanceof net.minecraft.item.ItemNameTag
             || item instanceof net.minecraft.item.ItemFirework) {
             return true;
         }
@@ -591,29 +574,14 @@ public class TwoHandedCompat {
             if (action == EnumAction.bow) {
                 return true;
             }
+            if (action != EnumAction.none && action != EnumAction.block
+                && item.getMaxItemUseDuration(stack) > 0
+                && !(item instanceof net.minecraft.item.ItemSword)) {
+                return true;
+            }
         } catch (Throwable ignored) {}
 
         return false;
     }
 
-    /**
-     * Isolated helper to prevent ClassNotFoundException when Backhand is not loaded.
-     */
-    private static class BackhandHelper {
-
-        static ItemStack getOffhand(EntityPlayer player) {
-            return xonin.backhand.api.core.BackhandUtils.getOffhandItem(player);
-        }
-
-        static boolean isUsingOffhand(EntityPlayer player) {
-            return xonin.backhand.api.core.BackhandUtils.isUsingOffhand(player);
-        }
-
-        static ItemStack getMainhand(EntityPlayer player) {
-            if (player instanceof xonin.backhand.api.core.IBackhandPlayer) {
-                return ((xonin.backhand.api.core.IBackhandPlayer) player).getMainhandItem();
-            }
-            return null;
-        }
-    }
 }

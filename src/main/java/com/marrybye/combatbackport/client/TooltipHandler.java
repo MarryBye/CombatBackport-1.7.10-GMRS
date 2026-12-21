@@ -4,6 +4,7 @@ import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumChatFormatting;
@@ -63,17 +64,16 @@ public class TooltipHandler {
             }
         }
 
-        // Search for attack damage line in tooltip to insert attack speed right below it
-        int insertIndex = -1;
         String localizedAttackDamage = StatCollector.translateToLocal("attribute.name.generic.attackDamage");
+        if (localizedAttackDamage == null || localizedAttackDamage.equals("attribute.name.generic.attackDamage")) {
+            localizedAttackDamage = "Attack Damage";
+        }
 
-        for (int i = 0; i < tooltip.size(); i++) {
-            String line = tooltip.get(i);
-            if ((localizedAttackDamage != null && !localizedAttackDamage.isEmpty()
-                && line.contains(localizedAttackDamage)) || line.contains("Attack Damage")
-                || line.contains("Урон")
-                || line.toLowerCase(Locale.ROOT)
-                    .contains("damage")) {
+        // Search from the end for a real attribute line such as "+7 Attack Damage"; never match arbitrary lore
+        // containing the word "damage".
+        int insertIndex = -1;
+        for (int i = tooltip.size() - 1; i >= 0; i--) {
+            if (isAttackDamageLine(tooltip.get(i), localizedAttackDamage)) {
                 insertIndex = i + 1;
                 break;
             }
@@ -82,8 +82,36 @@ public class TooltipHandler {
         if (insertIndex >= 0 && insertIndex <= tooltip.size()) {
             tooltip.add(insertIndex, speedLine);
         } else {
-            // If no damage line found (e.g. TiC tool or modded weapon with custom lore), append it cleanly
             tooltip.add(speedLine);
         }
+    }
+
+    private static boolean isAttackDamageLine(String rawLine, String localizedAttackDamage) {
+        if (rawLine == null) {
+            return false;
+        }
+        String clean = EnumChatFormatting.getTextWithoutFormattingCodes(rawLine);
+        if (clean == null) {
+            return false;
+        }
+        clean = clean.trim();
+        String label = localizedAttackDamage != null ? localizedAttackDamage.trim() : "Attack Damage";
+        if (label.isEmpty()) {
+            label = "Attack Damage";
+        }
+        if (matchesAttributeLine(clean, label)) {
+            return true;
+        }
+        return (matchesAttributeLine(clean, "Attack Damage") || matchesAttributeLine(clean, "Урон"));
+    }
+
+    private static boolean matchesAttributeLine(String line, String label) {
+        if (label == null || label.isEmpty()) {
+            return false;
+        }
+        return Pattern
+            .compile("^[+\\-]?\\s*\\d+(?:[.,]\\d+)?\\s+" + Pattern.quote(label) + "$", Pattern.CASE_INSENSITIVE)
+            .matcher(line)
+            .matches();
     }
 }

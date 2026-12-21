@@ -25,7 +25,8 @@ public class ShieldDecorationRecipeHandler extends ShapelessRecipeHandler {
     private static ItemStack getSampleBanner() {
         Item banner = getBannerItem();
         if (banner != null) {
-            return new ItemStack(banner, 1, 1); // Red banner
+            // Et Futurum banner item metadata follows 0 = white ... 14 = red, 15 = black.
+            return new ItemStack(banner, 1, 14); // Red banner
         }
         return null;
     }
@@ -37,7 +38,7 @@ public class ShieldDecorationRecipeHandler extends ShapelessRecipeHandler {
         ItemStack shield = new ItemStack(CombatBackport.shield);
         NBTTagCompound tag = new NBTTagCompound();
         NBTTagCompound blockEntityTag = new NBTTagCompound();
-        blockEntityTag.setInteger("Base", 1);
+        blockEntityTag.setInteger("Base", 14);
         tag.setTag("BlockEntityTag", blockEntityTag);
         shield.setTagCompound(tag);
         return shield;

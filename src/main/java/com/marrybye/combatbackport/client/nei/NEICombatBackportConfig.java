@@ -1,7 +1,6 @@
 package com.marrybye.combatbackport.client.nei;
 
 import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
 
 import com.marrybye.combatbackport.CombatBackport;
 import com.marrybye.combatbackport.Config;
@@ -18,11 +17,6 @@ public class NEICombatBackportConfig implements IConfigureNEI {
     @Override
     public void loadConfig() {
         if (!Config.enableShield || CombatBackport.shield == null) {
-            try {
-                if (CombatBackport.shield != null) {
-                    API.hideItem(new ItemStack(CombatBackport.shield));
-                }
-            } catch (Throwable ignored) {}
             return;
         }
 

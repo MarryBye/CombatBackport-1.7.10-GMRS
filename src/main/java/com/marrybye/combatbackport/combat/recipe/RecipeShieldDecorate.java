@@ -94,11 +94,13 @@ public class RecipeShieldDecorate implements IRecipe {
 
         if (banner.hasTagCompound() && banner.getTagCompound()
             .hasKey("BlockEntityTag")) {
-            tag.setTag(
-                "BlockEntityTag",
-                banner.getTagCompound()
-                    .getCompoundTag("BlockEntityTag")
-                    .copy());
+            NBTTagCompound blockEntityTag = (NBTTagCompound) banner.getTagCompound()
+                .getCompoundTag("BlockEntityTag")
+                .copy();
+            if (!blockEntityTag.hasKey("Base")) {
+                blockEntityTag.setInteger("Base", banner.getItemDamage() & 15);
+            }
+            tag.setTag("BlockEntityTag", blockEntityTag);
         } else {
             NBTTagCompound blockEntityTag = new NBTTagCompound();
             blockEntityTag.setInteger("Base", banner.getItemDamage() & 15);

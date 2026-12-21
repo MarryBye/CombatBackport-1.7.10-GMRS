@@ -46,12 +46,30 @@ public abstract class MixinFoodStats {
         }
         ci.cancel();
 
+        this.prevFoodLevel = this.foodLevel;
         if (player == null || player.worldObj == null || player.worldObj.isRemote) {
             return;
         }
 
         EnumDifficulty difficulty = player.worldObj.difficultySetting;
-        this.prevFoodLevel = this.foodLevel;
+        boolean naturalRegen = player.worldObj.getGameRules()
+            .getGameRuleBooleanValue("naturalRegeneration");
+
+        // 26.4 ServerPlayer.tickRegeneration: Peaceful restores saturation every 20 ticks and one hunger point every
+        // 10 ticks while food is missing. The naturalRegeneration gamerule only gates the direct heal.
+        if (difficulty == EnumDifficulty.PEACEFUL) {
+            if (player.ticksExisted % 20 == 0) {
+                if (naturalRegen && player.getHealth() < player.getMaxHealth()) {
+                    player.heal(1.0F);
+                }
+                if (this.foodSaturationLevel < 20.0F) {
+                    this.foodSaturationLevel += 1.0F;
+                }
+            }
+            if (player.ticksExisted % 10 == 0 && this.foodLevel < 20) {
+                this.foodLevel += 1;
+            }
+        }
 
         // 26.4 processes at most one 4.0 exhaustion unit per tick, and only when it is strictly above 4.0.
         if (this.foodExhaustionLevel > 4.0F) {
@@ -63,8 +81,6 @@ public abstract class MixinFoodStats {
             }
         }
 
-        boolean naturalRegen = player.worldObj.getGameRules()
-            .getGameRuleBooleanValue("naturalRegeneration");
         boolean canHeal = player.shouldHeal();
 
         if (naturalRegen && this.foodSaturationLevel > 0.0F && canHeal && this.foodLevel >= Config.fastRegenMinFood) {

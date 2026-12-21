@@ -2,10 +2,13 @@ package com.marrybye.combatbackport;
 
 import java.io.File;
 
+import net.minecraft.enchantment.Enchantment;
 import net.minecraftforge.common.config.Configuration;
 
 import com.marrybye.combatbackport.combat.AttackIndicatorMode;
 import com.marrybye.combatbackport.combat.WeaponRegistry;
+import com.marrybye.combatbackport.compat.TwoHandedCompat;
+import com.marrybye.combatbackport.network.PacketSyncConfig;
 
 public class Config {
 
@@ -13,6 +16,7 @@ public class Config {
 
     // HUD / Client
     public static AttackIndicatorMode attackIndicatorMode = AttackIndicatorMode.CROSSHAIR;
+    public static boolean enableModernHealthHud = true;
 
     // Combat Mechanics
     public static boolean enableAttackCooldown = true;
@@ -36,6 +40,7 @@ public class Config {
     public static boolean enableMendingEnchantment = true;
     public static int mendingEnchantmentId = 75;
     public static boolean enableModernHungerRegen = true;
+    public static boolean enableModernHungerExhaustion = true;
     public static int fastRegenTickInterval = 10;
     public static int normalRegenTickInterval = 80;
     public static int starveTickInterval = 80;
@@ -43,23 +48,112 @@ public class Config {
     public static float normalRegenExhaustion = 6.0F;
     public static int fastRegenMinFood = 20;
     public static int normalRegenMinFood = 18;
+    public static boolean enableDebugLogging = false;
+
+    // Shield mechanics
+    public static int shieldBlockDelayTicks = 5;
+    public static float shieldDamageReduction = 1.0F;
+    public static int shieldDisableDurationTicks = 100;
+    public static boolean axeAlwaysDisablesShield = true;
+
+    // Swing Through Grass
+    public static boolean enableSwingThroughGrass = true;
+    public static boolean swingThroughLeaves = false;
+    public static String[] swingThroughCustomBlocks = new String[0];
 
     // Custom items configuration
-    public static String[] customWeaponSpeeds = new String[] {
-        // "minecraft:diamond_sword=1.6",
-    };
-
-    public static String[] customWeaponDamages = new String[] {
-        // "minecraft:diamond_axe=9.0",
-    };
-
-    public static String[] customSweepItems = new String[] {
-        // "minecraft:iron_sword",
-    };
-
+    public static String[] customWeaponSpeeds = new String[0];
+    public static String[] customWeaponDamages = new String[0];
+    public static String[] customSweepItems = new String[0];
     public static String[] customTwoHandedWeapons = new String[0];
     public static String[] customRangedWeapons = new String[0];
-    public static boolean debugLogging = false;
+
+    private static boolean serverSyncActive = false;
+    private static ServerSyncSnapshot localSnapshot = null;
+
+    private static final class ServerSyncSnapshot {
+
+        boolean enableAttackCooldown;
+        boolean enableDamageScaling;
+        boolean enableKnockbackScaling;
+        boolean enableSweepAttack;
+        boolean enableAirSwingCooldown;
+        boolean enableItemSwitchCooldown;
+        boolean enableWeaponDamageRebalance;
+        boolean disableSwordBlocking;
+        boolean enableShield;
+        boolean enableShieldTuckAway;
+        boolean enableSwingThroughGrass;
+        boolean swingThroughLeaves;
+        boolean axeAlwaysDisablesShield;
+        int shieldBlockDelayTicks;
+        int shieldDisableDurationTicks;
+        float shieldDamageReduction;
+        String[] customWeaponSpeeds;
+        String[] customWeaponDamages;
+        String[] customSweepItems;
+        String[] customTwoHandedWeapons;
+        String[] customRangedWeapons;
+        String[] swingThroughCustomBlocks;
+
+        static ServerSyncSnapshot capture() {
+            ServerSyncSnapshot s = new ServerSyncSnapshot();
+            s.enableAttackCooldown = Config.enableAttackCooldown;
+            s.enableDamageScaling = Config.enableDamageScaling;
+            s.enableKnockbackScaling = Config.enableKnockbackScaling;
+            s.enableSweepAttack = Config.enableSweepAttack;
+            s.enableAirSwingCooldown = Config.enableAirSwingCooldown;
+            s.enableItemSwitchCooldown = Config.enableItemSwitchCooldown;
+            s.enableWeaponDamageRebalance = Config.enableWeaponDamageRebalance;
+            s.disableSwordBlocking = Config.disableSwordBlocking;
+            s.enableShield = Config.enableShield;
+            s.enableShieldTuckAway = Config.enableShieldTuckAway;
+            s.enableSwingThroughGrass = Config.enableSwingThroughGrass;
+            s.swingThroughLeaves = Config.swingThroughLeaves;
+            s.axeAlwaysDisablesShield = Config.axeAlwaysDisablesShield;
+            s.shieldBlockDelayTicks = Config.shieldBlockDelayTicks;
+            s.shieldDisableDurationTicks = Config.shieldDisableDurationTicks;
+            s.shieldDamageReduction = Config.shieldDamageReduction;
+            s.customWeaponSpeeds = Config.customWeaponSpeeds != null ? Config.customWeaponSpeeds.clone()
+                : new String[0];
+            s.customWeaponDamages = Config.customWeaponDamages != null ? Config.customWeaponDamages.clone()
+                : new String[0];
+            s.customSweepItems = Config.customSweepItems != null ? Config.customSweepItems.clone() : new String[0];
+            s.customTwoHandedWeapons = Config.customTwoHandedWeapons != null ? Config.customTwoHandedWeapons.clone()
+                : new String[0];
+            s.customRangedWeapons = Config.customRangedWeapons != null ? Config.customRangedWeapons.clone()
+                : new String[0];
+            s.swingThroughCustomBlocks = Config.swingThroughCustomBlocks != null
+                ? Config.swingThroughCustomBlocks.clone()
+                : new String[0];
+            return s;
+        }
+
+        void restore() {
+            Config.enableAttackCooldown = this.enableAttackCooldown;
+            Config.enableDamageScaling = this.enableDamageScaling;
+            Config.enableKnockbackScaling = this.enableKnockbackScaling;
+            Config.enableSweepAttack = this.enableSweepAttack;
+            Config.enableAirSwingCooldown = this.enableAirSwingCooldown;
+            Config.enableItemSwitchCooldown = this.enableItemSwitchCooldown;
+            Config.enableWeaponDamageRebalance = this.enableWeaponDamageRebalance;
+            Config.disableSwordBlocking = this.disableSwordBlocking;
+            Config.enableShield = this.enableShield;
+            Config.enableShieldTuckAway = this.enableShieldTuckAway;
+            Config.enableSwingThroughGrass = this.enableSwingThroughGrass;
+            Config.swingThroughLeaves = this.swingThroughLeaves;
+            Config.axeAlwaysDisablesShield = this.axeAlwaysDisablesShield;
+            Config.shieldBlockDelayTicks = this.shieldBlockDelayTicks;
+            Config.shieldDisableDurationTicks = this.shieldDisableDurationTicks;
+            Config.shieldDamageReduction = this.shieldDamageReduction;
+            Config.customWeaponSpeeds = this.customWeaponSpeeds;
+            Config.customWeaponDamages = this.customWeaponDamages;
+            Config.customSweepItems = this.customSweepItems;
+            Config.customTwoHandedWeapons = this.customTwoHandedWeapons;
+            Config.customRangedWeapons = this.customRangedWeapons;
+            Config.swingThroughCustomBlocks = this.swingThroughCustomBlocks;
+        }
+    }
 
     public static void synchronizeConfiguration(File configFile) {
         if (configuration == null) {
@@ -72,6 +166,12 @@ public class Config {
                 "client",
                 attackIndicatorMode.name(),
                 "Attack indicator position. Options: CROSSHAIR, HOTBAR, DISABLED"));
+
+        enableModernHealthHud = configuration.getBoolean(
+            "enableModernHealthHud",
+            "client",
+            enableModernHealthHud,
+            "Use the 26.4 health HUD with heart damage/healing blink and regeneration bounce.");
 
         enableAttackCooldown = configuration.getBoolean(
             "enableAttackCooldown",
@@ -151,12 +251,7 @@ public class Config {
             enableSweepingEdgeEnchantment,
             "Enable Sweeping Edge enchantment (boosts sweep attack damage).");
 
-        int maxEnchantId = 255;
-        try {
-            if (net.minecraft.enchantment.Enchantment.enchantmentsList != null) {
-                maxEnchantId = Math.max(255, net.minecraft.enchantment.Enchantment.enchantmentsList.length - 1);
-            }
-        } catch (Throwable ignored) {}
+        int maxEnchantId = getMaxEnchantmentId();
 
         sweepingEdgeEnchantmentId = configuration.getInt(
             "sweepingEdgeEnchantmentId",
@@ -192,6 +287,12 @@ public class Config {
             enableModernHungerRegen,
             "Enable modern 1.9+ rapid health regeneration when saturation is high and hunger bar is full.");
 
+        enableModernHungerExhaustion = configuration.getBoolean(
+            "enableModernHungerExhaustion",
+            "hunger",
+            enableModernHungerExhaustion,
+            "Use modern 26.4 hunger exhaustion values for attacks, jumping, swimming, walking, damage, and mining.");
+
         fastRegenTickInterval = configuration.getInt(
             "fastRegenTickInterval",
             "combat",
@@ -222,7 +323,7 @@ public class Config {
             fastRegenExhaustion,
             0.1F,
             40.0F,
-            "Saturation spent by a full rapid heal. The heal is proportional when less saturation is available. Vanilla 26.4 is 6.0; 1.9.4 is 4.0.");
+            "Exhaustion added by a full rapid heal; saturation spent per heal is capped at this value. Vanilla 26.4 is 6.0; 1.9.4 is 4.0.");
 
         normalRegenExhaustion = configuration.getFloat(
             "normalRegenExhaustion",
@@ -284,10 +385,58 @@ public class Config {
             customRangedWeapons,
             "Registry names of custom ranged weapons in format 'modid:item_name'.");
 
-        debugLogging = configuration.getBoolean(
-            "debugLogging",
+        shieldBlockDelayTicks = configuration.getInt(
+            "shieldBlockDelayTicks",
+            "shield",
+            shieldBlockDelayTicks,
+            0,
+            40,
+            "Ticks a shield must be held before it blocks damage. Vanilla 26.4 is 5 ticks (0.25s).");
+
+        shieldDamageReduction = configuration.getFloat(
+            "shieldDamageReduction",
+            "shield",
+            shieldDamageReduction,
+            0.0F,
+            1.0F,
+            "Fraction of incoming damage blocked by a shield. Vanilla 26.4 is 1.0 (100%).");
+
+        shieldDisableDurationTicks = configuration.getInt(
+            "shieldDisableDurationTicks",
+            "shield",
+            shieldDisableDurationTicks,
+            0,
+            600,
+            "Ticks a shield is disabled after an axe hit. Vanilla is 100 ticks (5s).");
+
+        axeAlwaysDisablesShield = configuration.getBoolean(
+            "axeAlwaysDisablesShield",
+            "shield",
+            axeAlwaysDisablesShield,
+            "Axes always disable shields (26.4). When false, use the 1.9.4 chance formula: 25% + 5% per Efficiency level, 100% on a sprint attack.");
+
+        enableSwingThroughGrass = configuration.getBoolean(
+            "enableSwingThroughGrass",
+            "combat",
+            enableSwingThroughGrass,
+            "Allow left-click attacks to hit entities through grass, flowers, webs, and other non-solid blocks without breaking them.");
+
+        swingThroughLeaves = configuration.getBoolean(
+            "swingThroughLeaves",
+            "combat",
+            swingThroughLeaves,
+            "Also allow attacks to pass through leaves. Leaves have collision, so this is optional.");
+
+        swingThroughCustomBlocks = configuration.getStringList(
+            "swingThroughCustomBlocks",
+            "combat",
+            swingThroughCustomBlocks,
+            "Extra passable block registry names for Swing Through Grass in format 'modid:block_name'.");
+
+        enableDebugLogging = configuration.getBoolean(
+            "enableDebugLogging",
             "client",
-            debugLogging,
+            enableDebugLogging,
             "Write diagnostic messages to the log (off by default).");
 
         refreshWeaponCaches();
@@ -297,11 +446,70 @@ public class Config {
         }
     }
 
+    public static int getMaxEnchantmentId() {
+        int maxEnchantId = 255;
+        try {
+            if (Enchantment.enchantmentsList != null) {
+                maxEnchantId = Math.max(255, Enchantment.enchantmentsList.length - 1);
+            }
+        } catch (Throwable ignored) {}
+        return maxEnchantId;
+    }
+
+    /**
+     * Applies the server runtime override to the local client state without touching the local configuration file.
+     */
+    public static void applyServerSync(PacketSyncConfig packet) {
+        if (!serverSyncActive) {
+            localSnapshot = ServerSyncSnapshot.capture();
+            serverSyncActive = true;
+        }
+        enableAttackCooldown = packet.enableAttackCooldown;
+        enableDamageScaling = packet.enableDamageScaling;
+        enableKnockbackScaling = packet.enableKnockbackScaling;
+        enableSweepAttack = packet.enableSweepAttack;
+        enableAirSwingCooldown = packet.enableAirSwingCooldown;
+        enableItemSwitchCooldown = packet.enableItemSwitchCooldown;
+        enableWeaponDamageRebalance = packet.enableWeaponDamageRebalance;
+        disableSwordBlocking = packet.disableSwordBlocking;
+        enableShield = packet.enableShield;
+        enableShieldTuckAway = packet.enableShieldTuckAway;
+        enableSwingThroughGrass = packet.enableSwingThroughGrass;
+        swingThroughLeaves = packet.swingThroughLeaves;
+        axeAlwaysDisablesShield = packet.axeAlwaysDisablesShield;
+        shieldBlockDelayTicks = packet.shieldBlockDelayTicks;
+        shieldDisableDurationTicks = packet.shieldDisableDurationTicks;
+        shieldDamageReduction = packet.shieldDamageReduction;
+        customWeaponSpeeds = packet.customWeaponSpeeds != null ? packet.customWeaponSpeeds : new String[0];
+        customWeaponDamages = packet.customWeaponDamages != null ? packet.customWeaponDamages : new String[0];
+        customSweepItems = packet.customSweepItems != null ? packet.customSweepItems : new String[0];
+        customTwoHandedWeapons = packet.customTwoHandedWeapons != null ? packet.customTwoHandedWeapons : new String[0];
+        customRangedWeapons = packet.customRangedWeapons != null ? packet.customRangedWeapons : new String[0];
+        swingThroughCustomBlocks = packet.swingThroughCustomBlocks != null ? packet.swingThroughCustomBlocks
+            : new String[0];
+        refreshWeaponCaches();
+    }
+
+    /**
+     * Restores local values after leaving a server that sent a runtime override.
+     */
+    public static void restoreLocalConfigAfterDisconnect() {
+        if (!serverSyncActive) {
+            return;
+        }
+        if (localSnapshot != null) {
+            localSnapshot.restore();
+            localSnapshot = null;
+        }
+        serverSyncActive = false;
+        refreshWeaponCaches();
+    }
+
     /**
      * Rebuilds the runtime weapon tables from the currently loaded lists. Runs at startup and after the in-game screen
      * applies changes, so a new custom entry works without restarting.
      */
-    private static void refreshWeaponCaches() {
+    public static void refreshWeaponCaches() {
         WeaponRegistry.clearCache();
         WeaponRegistry.CUSTOM_SPEEDS.clear();
         for (String entry : customWeaponSpeeds) {
@@ -331,7 +539,7 @@ public class Config {
             }
         }
 
-        com.marrybye.combatbackport.compat.TwoHandedCompat.init(customTwoHandedWeapons, customRangedWeapons);
+        TwoHandedCompat.init(customTwoHandedWeapons, customRangedWeapons);
     }
 
     public static void saveConfig() {
@@ -339,35 +547,44 @@ public class Config {
             return;
         }
 
+        // While connected to a server, server-synchronized fields in the local file must stay at the pre-session
+        // local values; the runtime override remains active in memory until disconnect.
+        ServerSyncSnapshot serverValues = serverSyncActive && localSnapshot != null ? localSnapshot
+            : ServerSyncSnapshot.capture();
+
         configuration.get("client", "attackIndicatorMode", attackIndicatorMode.name())
             .set(attackIndicatorMode.name());
+        configuration.get("client", "enableModernHealthHud", true, "Use the modern health HUD.")
+            .set(enableModernHealthHud);
         configuration.get("client", "enableItemReequipAnimation", true, "Enable item re-equip animation.")
             .set(enableItemReequipAnimation);
+        configuration.get("client", "enableDebugLogging", false, "Write diagnostic messages to the log.")
+            .set(enableDebugLogging);
 
         configuration.get("combat", "enableAttackCooldown", true, "Enable attack cooldown.")
-            .set(enableAttackCooldown);
+            .set(serverValues.enableAttackCooldown);
         configuration.get("combat", "enableSweepAttack", true, "Enable sweep attacks.")
-            .set(enableSweepAttack);
+            .set(serverValues.enableSweepAttack);
         configuration.get("combat", "enableDamageScaling", true, "Enable damage scaling.")
-            .set(enableDamageScaling);
+            .set(serverValues.enableDamageScaling);
         configuration.get("combat", "enableKnockbackScaling", true, "Suppress sprint knockback on partial charge.")
-            .set(enableKnockbackScaling);
+            .set(serverValues.enableKnockbackScaling);
         configuration.get("combat", "enableAirSwingCooldown", false, "Reset cooldown on an air swing.")
-            .set(enableAirSwingCooldown);
+            .set(serverValues.enableAirSwingCooldown);
         configuration.get("combat", "enableItemSwitchCooldown", true, "Reset cooldown on item switch.")
-            .set(enableItemSwitchCooldown);
+            .set(serverValues.enableItemSwitchCooldown);
         configuration.get("combat", "enableWeaponDamageRebalance", true, "Rebalance weapon damage.")
-            .set(enableWeaponDamageRebalance);
+            .set(serverValues.enableWeaponDamageRebalance);
         configuration.get("combat", "enableModernArmorSystem", true, "Enable the modern armor system.")
             .set(enableModernArmorSystem);
         configuration.get("combat", "disableSwordBlocking", true, "Disable sword blocking.")
-            .set(disableSwordBlocking);
+            .set(serverValues.disableSwordBlocking);
         configuration.get("combat", "enableModernSharpness", true, "Enable modern Sharpness.")
             .set(enableModernSharpness);
         configuration.get("combat", "enableModernProtection", true, "Enable modern Protection.")
             .set(enableModernProtection);
         configuration.get("combat", "enableShield", true, "Enable shields.")
-            .set(enableShield);
+            .set(serverValues.enableShield);
         configuration.get("combat", "enableModernHungerRegen", true, "Enable modern hunger regeneration.")
             .set(enableModernHungerRegen);
         configuration.get("combat", "fastRegenTickInterval", 10, "Fast regeneration interval.")
@@ -376,7 +593,7 @@ public class Config {
             .set(normalRegenTickInterval);
         configuration.get("combat", "starveTickInterval", 80, "Starvation interval.")
             .set(starveTickInterval);
-        configuration.get("combat", "fastRegenExhaustion", 6.0F, "Saturation spent by a full rapid heal.")
+        configuration.get("combat", "fastRegenExhaustion", 6.0F, "Exhaustion added by a full rapid heal.")
             .set(fastRegenExhaustion);
         configuration.get("combat", "normalRegenExhaustion", 6.0F, "Exhaustion added by each normal heal.")
             .set(normalRegenExhaustion);
@@ -384,6 +601,15 @@ public class Config {
             .set(fastRegenMinFood);
         configuration.get("combat", "normalRegenMinFood", 18, "Minimum food for normal regeneration.")
             .set(normalRegenMinFood);
+        configuration.get("combat", "enableSwingThroughGrass", true, "Attack through non-solid blocks.")
+            .set(serverValues.enableSwingThroughGrass);
+        configuration.get("combat", "swingThroughLeaves", false, "Also attack through leaves.")
+            .set(serverValues.swingThroughLeaves);
+        configuration.get("combat", "swingThroughCustomBlocks", new String[0], "Extra passable blocks.")
+            .set(serverValues.swingThroughCustomBlocks);
+
+        configuration.get("hunger", "enableModernHungerExhaustion", true, "Use modern exhaustion values.")
+            .set(enableModernHungerExhaustion);
 
         configuration.get("enchantments", "enableSweepingEdgeEnchantment", true, "Enable Sweeping Edge.")
             .set(enableSweepingEdgeEnchantment);
@@ -395,19 +621,25 @@ public class Config {
             .set(mendingEnchantmentId);
 
         configuration.get("weapons", "customWeaponSpeeds", new String[0], "Custom weapon attack speeds.")
-            .set(customWeaponSpeeds);
+            .set(serverValues.customWeaponSpeeds);
         configuration.get("weapons", "customWeaponDamages", new String[0], "Custom weapon base damages.")
-            .set(customWeaponDamages);
+            .set(serverValues.customWeaponDamages);
         configuration.get("weapons", "customSweepItems", new String[0], "Items forced to sweep.")
-            .set(customSweepItems);
+            .set(serverValues.customSweepItems);
         configuration.get("shield", "enableShieldTuckAway", true, "Tuck away shields for two-handed weapons.")
-            .set(enableShieldTuckAway);
+            .set(serverValues.enableShieldTuckAway);
         configuration.get("shield", "customTwoHandedWeapons", new String[0], "Custom two-handed weapons.")
-            .set(customTwoHandedWeapons);
+            .set(serverValues.customTwoHandedWeapons);
         configuration.get("shield", "customRangedWeapons", new String[0], "Custom ranged weapons.")
-            .set(customRangedWeapons);
-        configuration.get("client", "debugLogging", false, "Write diagnostic messages to the log.")
-            .set(debugLogging);
+            .set(serverValues.customRangedWeapons);
+        configuration.get("shield", "shieldBlockDelayTicks", 5, "Shield block delay in ticks.")
+            .set(serverValues.shieldBlockDelayTicks);
+        configuration.get("shield", "shieldDamageReduction", 1.0F, "Fraction of damage blocked by a shield.")
+            .set(serverValues.shieldDamageReduction);
+        configuration.get("shield", "shieldDisableDurationTicks", 100, "Shield disable duration in ticks.")
+            .set(serverValues.shieldDisableDurationTicks);
+        configuration.get("shield", "axeAlwaysDisablesShield", true, "Axes always disable shields.")
+            .set(serverValues.axeAlwaysDisablesShield);
 
         configuration.save();
         refreshWeaponCaches();

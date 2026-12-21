@@ -12,10 +12,6 @@ public enum AttackIndicatorMode {
         this.displayName = displayName;
     }
 
-    public String getDisplayName() {
-        return displayName;
-    }
-
     public static AttackIndicatorMode fromString(String name) {
         for (AttackIndicatorMode mode : values()) {
             if (mode.name()

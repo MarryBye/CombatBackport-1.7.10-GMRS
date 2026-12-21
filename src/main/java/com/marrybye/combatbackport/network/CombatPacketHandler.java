@@ -15,5 +15,8 @@ public class CombatPacketHandler {
         INSTANCE.registerMessage(PacketResetCooldown.Handler.class, PacketResetCooldown.class, packetId++, Side.SERVER);
         INSTANCE
             .registerMessage(PacketShieldCooldown.Handler.class, PacketShieldCooldown.class, packetId++, Side.CLIENT);
+        INSTANCE.registerMessage(PacketSyncConfig.Handler.class, PacketSyncConfig.class, packetId++, Side.CLIENT);
+        INSTANCE.registerMessage(PacketSyncCooldown.Handler.class, PacketSyncCooldown.class, packetId++, Side.CLIENT);
+        INSTANCE.registerMessage(PacketShieldState.Handler.class, PacketShieldState.class, packetId++, Side.CLIENT);
     }
 }

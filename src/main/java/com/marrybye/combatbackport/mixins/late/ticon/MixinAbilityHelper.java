@@ -17,7 +17,9 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.marrybye.combatbackport.Config;
 import com.marrybye.combatbackport.api.ICombatPlayer;
 import com.marrybye.combatbackport.combat.CombatManager;
+import com.marrybye.combatbackport.combat.MovementAccess;
 import com.marrybye.combatbackport.combat.WeaponRegistry;
+import com.marrybye.combatbackport.compat.TiCAttackContext;
 
 import tconstruct.library.tools.AbilityHelper;
 import tconstruct.library.tools.ToolCore;
@@ -34,20 +36,31 @@ public abstract class MixinAbilityHelper {
         remap = false)
     private static boolean combatbackport$scaleTiCDamage(Entity target, DamageSource source, float amount,
         Operation<Boolean> original) {
-        if (Config.enableAttackCooldown && Config.enableDamageScaling
-            && source != null
-            && source.getEntity() instanceof EntityPlayer) {
-            EntityPlayer player = (EntityPlayer) source.getEntity();
-            if (player instanceof ICombatPlayer) {
-                ICombatPlayer combatPlayer = (ICombatPlayer) player;
-                float charge = combatPlayer.getCooledAttackStrength(0.5F);
-                amount = CombatManager.getScaledDamage(amount, charge);
-                combatPlayer.setAttackScalingHandled(true);
-                try {
-                    return original.call(target, source, amount);
-                } finally {
-                    combatPlayer.setAttackScalingHandled(false);
+        EntityPlayer player = source != null && source.getEntity() instanceof EntityPlayer
+            ? (EntityPlayer) source.getEntity()
+            : null;
+        if (player instanceof ICombatPlayer) {
+            ICombatPlayer combatPlayer = (ICombatPlayer) player;
+            float charge = combatPlayer.getCooledAttackStrength(0.5F);
+            TiCAttackContext.charge = charge;
+            TiCAttackContext.baseDamage = amount;
+            TiCAttackContext.attempted = true;
+            TiCAttackContext.succeeded = false;
+            boolean previousHandled = combatPlayer.isAttackScalingHandled();
+            combatPlayer.setAttackScalingHandled(true);
+            try {
+                float scaledAmount = amount;
+                if (Config.enableAttackCooldown && Config.enableDamageScaling) {
+                    scaledAmount = CombatManager.getScaledDamage(amount, charge);
                 }
+                // 26.4 resets the attack strength ticker before applying the hit.
+                combatPlayer.resetAttackCooldown();
+                CombatManager.syncCooldownToClient(player);
+                boolean result = original.call(target, source, scaledAmount);
+                TiCAttackContext.succeeded = result;
+                return result;
+            } finally {
+                combatPlayer.setAttackScalingHandled(previousHandled);
             }
         }
         return original.call(target, source, amount);
@@ -83,36 +96,66 @@ public abstract class MixinAbilityHelper {
         remap = false)
     private static void combatbackport$afterTiCAttack(ItemStack stack, EntityLivingBase attacker, Entity target,
         ToolCore tool, int slot, CallbackInfoReturnable<Boolean> cir) {
-        if (cir.getReturnValue() && attacker instanceof EntityPlayer) {
-            EntityPlayer player = (EntityPlayer) attacker;
-            if (player instanceof ICombatPlayer) {
-                ICombatPlayer cp = (ICombatPlayer) player;
-                float charge = cp.getCooledAttackStrength(0.5F);
-                boolean isFullyCharged = !Config.enableAttackCooldown || charge > 0.9F;
-                boolean isCritical = player.fallDistance > 0.0F && !player.onGround
-                    && !player.isOnLadder()
-                    && !player.isInWater()
-                    && !player.isPotionActive(Potion.blindness)
-                    && player.ridingEntity == null
-                    && !player.isSprinting()
-                    && isFullyCharged
-                    && target instanceof EntityLivingBase;
-                double maxSweepSpeed = player.getAIMoveSpeed() * 2.5D;
-                double movementSq = player.motionX * player.motionX + player.motionZ * player.motionZ;
-                boolean slowEnoughForSweep = movementSq < maxSweepSpeed * maxSweepSpeed;
-
-                // Perform modern sweep attack if weapon supports it
-                if (Config.enableSweepAttack && isFullyCharged
-                    && !isCritical
-                    && !player.isSprinting()
-                    && player.onGround
-                    && slowEnoughForSweep
-                    && WeaponRegistry.canSweep(stack)) {
-                    CombatManager.performSweepAttack(player, target, stack, charge);
-                }
-
-                cp.resetAttackCooldown();
+        boolean attempted = TiCAttackContext.attempted;
+        boolean success = cir.getReturnValue() && TiCAttackContext.succeeded;
+        float charge = TiCAttackContext.charge;
+        float baseDamage = TiCAttackContext.baseDamage;
+        TiCAttackContext.attempted = false;
+        TiCAttackContext.succeeded = false;
+        if (!attempted || !(attacker instanceof EntityPlayer)) {
+            return;
+        }
+        EntityPlayer player = (EntityPlayer) attacker;
+        if (!(player instanceof ICombatPlayer)) {
+            return;
+        }
+        if (!success) {
+            if (!CombatManager.consumeShieldBlocked(player)) {
+                playAttackSound(player, "combatbackport:entity.player.attack.nodamage");
             }
+            return;
+        }
+        boolean isFullyCharged = !Config.enableAttackCooldown || charge > 0.9F;
+        boolean knockbackAttack = player.isSprinting() && isFullyCharged;
+        if (!Config.enableKnockbackScaling && player.isSprinting()) {
+            knockbackAttack = true;
+        }
+        boolean isCritical = player.fallDistance > 0.0F && !player.onGround
+            && !player.isOnLadder()
+            && !player.isInWater()
+            && !player.isPotionActive(Potion.blindness)
+            && player.ridingEntity == null
+            && !player.isSprinting()
+            && isFullyCharged
+            && target instanceof EntityLivingBase;
+        double maxSweepSpeed = player.getAIMoveSpeed() * 2.5D;
+        double movementSq = MovementAccess.getLastHorizontalMoveSq(player);
+        boolean slowEnoughForSweep = movementSq < maxSweepSpeed * maxSweepSpeed;
+        boolean sweep = Config.enableSweepAttack && isFullyCharged
+            && !isCritical
+            && !knockbackAttack
+            && player.onGround
+            && slowEnoughForSweep
+            && WeaponRegistry.canSweep(stack);
+
+        if (knockbackAttack) {
+            playAttackSound(player, "combatbackport:entity.player.attack.knockback");
+        } else if (isCritical) {
+            playAttackSound(player, "combatbackport:entity.player.attack.crit");
+        } else if (!sweep) {
+            playAttackSound(
+                player,
+                isFullyCharged ? "combatbackport:entity.player.attack.strong"
+                    : "combatbackport:entity.player.attack.weak");
+        }
+        if (sweep) {
+            CombatManager.performSweepAttack(player, target, stack, charge, baseDamage);
+        }
+    }
+
+    private static void playAttackSound(EntityPlayer player, String sound) {
+        if (player.worldObj != null && !player.worldObj.isRemote) {
+            player.worldObj.playSoundAtEntity(player, sound, 1.0F, 1.0F);
         }
     }
 }

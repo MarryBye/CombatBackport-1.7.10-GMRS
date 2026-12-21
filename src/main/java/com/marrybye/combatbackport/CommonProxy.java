@@ -3,41 +3,52 @@ package com.marrybye.combatbackport;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 import net.minecraft.enchantment.Enchantment;
 import net.minecraft.enchantment.EnchantmentData;
+import net.minecraft.entity.passive.EntityVillager;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
-import net.minecraft.server.MinecraftServer;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
 import net.minecraft.util.ChatComponentText;
 import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.util.IChatComponent;
 import net.minecraft.util.WeightedRandomChestContent;
+import net.minecraft.util.WeightedRandomFishable;
+import net.minecraft.village.MerchantRecipe;
+import net.minecraft.village.MerchantRecipeList;
 import net.minecraftforge.common.ChestGenHooks;
+import net.minecraftforge.common.FishingHooks;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.oredict.RecipeSorter;
 import net.minecraftforge.oredict.ShapedOreRecipe;
 
+import com.marrybye.combatbackport.api.ICombatPlayer;
 import com.marrybye.combatbackport.combat.CombatManager;
+import com.marrybye.combatbackport.combat.MovementAccess;
 import com.marrybye.combatbackport.combat.enchantment.EnchantmentMending;
 import com.marrybye.combatbackport.combat.enchantment.EnchantmentSweepingEdge;
 import com.marrybye.combatbackport.combat.item.ItemShield;
 import com.marrybye.combatbackport.combat.recipe.RecipeShieldDecorate;
+import com.marrybye.combatbackport.compat.EtFuturumCompat;
 import com.marrybye.combatbackport.network.CombatPacketHandler;
+import com.marrybye.combatbackport.network.PacketSyncConfig;
+import com.marrybye.combatbackport.network.PacketSyncCooldown;
 
 import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.event.FMLInitializationEvent;
-import cpw.mods.fml.common.event.FMLPostInitializationEvent;
 import cpw.mods.fml.common.event.FMLPreInitializationEvent;
-import cpw.mods.fml.common.event.FMLServerStartingEvent;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.PlayerEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
-import cpw.mods.fml.common.network.FMLNetworkEvent;
 import cpw.mods.fml.common.registry.GameRegistry;
+import cpw.mods.fml.common.registry.VillagerRegistry;
 import cpw.mods.fml.relauncher.Side;
 
 public class CommonProxy {
@@ -62,8 +73,6 @@ public class CommonProxy {
 
     public static final List<ConflictRecord> conflictRecords = new ArrayList<>();
     private static final Map<UUID, Integer> pendingNotifications = new ConcurrentHashMap<>();
-    private static int clientTickCount = 0;
-    private static boolean clientNotified = false;
 
     public void preInit(FMLPreInitializationEvent event) {
         Config.synchronizeConfiguration(event.getSuggestedConfigurationFile());
@@ -83,8 +92,8 @@ public class CommonProxy {
         }
 
         if (Config.enableMendingEnchantment) {
-            if (com.marrybye.combatbackport.compat.EtFuturumCompat.isMendingEnabledInEtFuturum()) {
-                int efrId = com.marrybye.combatbackport.compat.EtFuturumCompat.getEtFuturumMendingId();
+            if (EtFuturumCompat.isMendingEnabledInEtFuturum()) {
+                int efrId = EtFuturumCompat.getEtFuturumMendingId();
                 CombatBackport.LOG.info(
                     "Et Futurum Requiem detected with Mending enabled (ID: {}). Deferring to Et Futurum's Mending.",
                     efrId);
@@ -225,14 +234,47 @@ public class CommonProxy {
 
     @SubscribeEvent
     public void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
+        if (event.player instanceof EntityPlayerMP) {
+            EntityPlayerMP playerMP = (EntityPlayerMP) event.player;
+            CombatPacketHandler.INSTANCE.sendTo(PacketSyncConfig.fromConfig(), playerMP);
+            if (playerMP instanceof ICombatPlayer) {
+                ICombatPlayer combatPlayer = (ICombatPlayer) playerMP;
+                CombatPacketHandler.INSTANCE.sendTo(
+                    new PacketSyncCooldown(combatPlayer.getTicksSinceLastSwing(), combatPlayer.getShieldCooldown()),
+                    playerMP);
+            }
+        }
         if (!conflictRecords.isEmpty() && event.player != null) {
             pendingNotifications.put(event.player.getUniqueID(), 20);
         }
     }
 
     @SubscribeEvent
+    public void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent event) {
+        if (event.player instanceof ICombatPlayer) {
+            ICombatPlayer combatPlayer = (ICombatPlayer) event.player;
+            combatPlayer.resetAttackCooldown();
+            combatPlayer.setShieldCooldown(0);
+        }
+        MovementAccess.resetMovementTracking(event.player);
+        CombatManager.broadcastShieldState(event.player, 0);
+        CombatManager.syncCooldownToClient(event.player);
+    }
+
+    @SubscribeEvent
+    public void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
+        if (event.player instanceof ICombatPlayer) {
+            ((ICombatPlayer) event.player).setShieldCooldown(0);
+        }
+        MovementAccess.resetMovementTracking(event.player);
+        CombatManager.broadcastShieldState(event.player, 0);
+        CombatManager.syncCooldownToClient(event.player);
+    }
+
+    @SubscribeEvent
     public void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.player != null) {
+            CombatManager.broadcastShieldState(event.player, 0);
             pendingNotifications.remove(event.player.getUniqueID());
         }
     }
@@ -254,24 +296,10 @@ public class CommonProxy {
                     pendingNotifications.put(uuid, ticks - 1);
                 }
             }
-        } else if (event.side == Side.CLIENT && MinecraftServer.getServer() == null) {
-            if (!clientNotified) {
-                clientTickCount++;
-                if (clientTickCount >= 20) {
-                    clientNotified = true;
-                    sendConflictNotifications(event.player);
-                }
-            }
         }
     }
 
-    @SubscribeEvent
-    public void onClientDisconnect(FMLNetworkEvent.ClientDisconnectionFromServerEvent event) {
-        clientNotified = false;
-        clientTickCount = 0;
-    }
-
-    private void sendConflictNotifications(EntityPlayer player) {
+    public void sendConflictNotifications(EntityPlayer player) {
         if (player == null) {
             return;
         }
@@ -307,6 +335,16 @@ public class CommonProxy {
         }
     }
 
+    public void handleSyncConfig(PacketSyncConfig message) {}
+
+    public void handleSweepAttack(double x, double y, double z, float yaw, int attackerEntityId) {}
+
+    public void handleShieldCooldown(int ticks) {}
+
+    public void handleSyncCooldown(int ticksSinceLastSwing, int shieldCooldown) {}
+
+    public void handleShieldState(int entityId, int hand, boolean blocking) {}
+
     public void init(FMLInitializationEvent event) {
         if (Config.enableShield && CombatBackport.shield != null) {
             GameRegistry.addRecipe(
@@ -330,7 +368,7 @@ public class CommonProxy {
         }
 
         if (Config.enableMendingEnchantment && CombatBackport.mendingEnchantment != null
-            && !com.marrybye.combatbackport.compat.EtFuturumCompat.isMendingEnabledInEtFuturum()) {
+            && !EtFuturumCompat.isMendingEnabledInEtFuturum()) {
             ItemStack mendingBook = new ItemStack(Items.enchanted_book);
             Items.enchanted_book.addEnchantment(mendingBook, new EnchantmentData(CombatBackport.mendingEnchantment, 1));
             WeightedRandomChestContent loot = new WeightedRandomChestContent(mendingBook, 1, 1, 1);
@@ -339,10 +377,53 @@ public class CommonProxy {
             ChestGenHooks.addItem(ChestGenHooks.PYRAMID_DESERT_CHEST, loot);
             ChestGenHooks.addItem(ChestGenHooks.PYRAMID_JUNGLE_CHEST, loot);
             ChestGenHooks.addItem(ChestGenHooks.STRONGHOLD_LIBRARY, loot);
+
+            final EnchantmentData mendingData = new EnchantmentData(CombatBackport.mendingEnchantment, 1);
+            ItemStack fishingBook = new ItemStack(Items.enchanted_book);
+            Items.enchanted_book.addEnchantment(fishingBook, mendingData);
+            FishingHooks.addTreasure(new WeightedRandomFishable(fishingBook, 1));
+
+            VillagerRegistry.instance()
+                .registerVillageTradeHandler(1, new VillagerRegistry.IVillageTradeHandler() {
+
+                    @Override
+                    public void manipulateTradesForVillager(EntityVillager villager, MerchantRecipeList recipeList,
+                        Random random) {
+                        if (recipeList == null || random.nextFloat() >= 0.08F) {
+                            return;
+                        }
+                        int mendingId = mendingData.enchantmentobj.effectId;
+                        for (Object entry : recipeList) {
+                            if (entry instanceof MerchantRecipe
+                                && isMendingBook(((MerchantRecipe) entry).getItemToSell(), mendingId)) {
+                                return;
+                            }
+                        }
+                        ItemStack sell = new ItemStack(Items.enchanted_book);
+                        Items.enchanted_book.addEnchantment(sell, mendingData);
+                        ItemStack buy = new ItemStack(Items.emerald, 10 + random.nextInt(29));
+                        MerchantRecipe recipe = new MerchantRecipe(buy, new ItemStack(Items.book), sell);
+                        recipeList.addToListWithCheck(recipe);
+                    }
+                });
         }
     }
 
-    public void postInit(FMLPostInitializationEvent event) {}
-
-    public void serverStarting(FMLServerStartingEvent event) {}
+    private static boolean isMendingBook(ItemStack stack, int enchantmentId) {
+        if (stack == null || stack.getItem() != Items.enchanted_book || !stack.hasTagCompound()) {
+            return false;
+        }
+        NBTTagCompound tag = stack.getTagCompound();
+        if (!tag.hasKey("StoredEnchantments", 9)) {
+            return false;
+        }
+        NBTTagList stored = tag.getTagList("StoredEnchantments", 10);
+        for (int i = 0; i < stored.tagCount(); i++) {
+            if (stored.getCompoundTagAt(i)
+                .getShort("id") == enchantmentId) {
+                return true;
+            }
+        }
+        return false;
+    }
 }

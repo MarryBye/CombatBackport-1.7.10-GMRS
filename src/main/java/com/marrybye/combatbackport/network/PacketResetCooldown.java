@@ -2,6 +2,7 @@ package com.marrybye.combatbackport.network;
 
 import net.minecraft.entity.player.EntityPlayerMP;
 
+import com.marrybye.combatbackport.Config;
 import com.marrybye.combatbackport.api.ICombatPlayer;
 
 import cpw.mods.fml.common.network.simpleimpl.IMessage;
@@ -23,9 +24,13 @@ public class PacketResetCooldown implements IMessage {
 
         @Override
         public IMessage onMessage(PacketResetCooldown message, MessageContext ctx) {
+            if (!Config.enableAttackCooldown || !Config.enableAirSwingCooldown) {
+                return null;
+            }
             EntityPlayerMP player = ctx.getServerHandler().playerEntity;
             if (player instanceof ICombatPlayer) {
                 ((ICombatPlayer) player).resetAttackCooldown();
+                com.marrybye.combatbackport.combat.CombatManager.syncCooldownToClient(player);
             }
             return null;
         }

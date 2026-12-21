@@ -11,6 +11,10 @@ import com.marrybye.mbui.api.MbConfigScreenBuilder;
 import com.marrybye.mbui.api.MbConfigScreenProvider;
 import com.marrybye.mbui.ui.UiIcons;
 
+import cpw.mods.fml.relauncher.Side;
+import cpw.mods.fml.relauncher.SideOnly;
+
+@SideOnly(Side.CLIENT)
 public class CombatConfigProvider implements MbConfigScreenProvider {
 
     @Override
@@ -36,11 +40,25 @@ public class CombatConfigProvider implements MbConfigScreenProvider {
             AttackIndicatorMode.values());
         builder.bool(
             client,
+            "config.combatbackport.enableModernHealthHud",
+            "config.combatbackport.enableModernHealthHud.tooltip",
+            () -> Config.enableModernHealthHud,
+            value -> Config.enableModernHealthHud = value,
+            true);
+        builder.bool(
+            client,
             "config.combatbackport.enableItemReequipAnimation",
             "config.combatbackport.enableItemReequipAnimation.tooltip",
             () -> Config.enableItemReequipAnimation,
             value -> Config.enableItemReequipAnimation = value,
             true);
+        builder.bool(
+            client,
+            "config.combatbackport.enableDebugLogging",
+            "config.combatbackport.enableDebugLogging.tooltip",
+            () -> Config.enableDebugLogging,
+            value -> Config.enableDebugLogging = value,
+            false);
 
         MbConfigCategory combat = builder
             .category("combat", "config.combatbackport.category.combat", UiIcons.DIAMOND_SWORD);
@@ -78,7 +96,7 @@ public class CombatConfigProvider implements MbConfigScreenProvider {
             "config.combatbackport.enableAirSwingCooldown.tooltip",
             () -> Config.enableAirSwingCooldown,
             value -> Config.enableAirSwingCooldown = value,
-            true);
+            false);
         builder.bool(
             combat,
             "config.combatbackport.enableItemSwitchCooldown",
@@ -121,6 +139,27 @@ public class CombatConfigProvider implements MbConfigScreenProvider {
             () -> Config.enableModernProtection,
             value -> Config.enableModernProtection = value,
             true);
+        builder.bool(
+            combat,
+            "config.combatbackport.enableSwingThroughGrass",
+            "config.combatbackport.enableSwingThroughGrass.tooltip",
+            () -> Config.enableSwingThroughGrass,
+            value -> Config.enableSwingThroughGrass = value,
+            true);
+        builder.bool(
+            combat,
+            "config.combatbackport.swingThroughLeaves",
+            "config.combatbackport.swingThroughLeaves.tooltip",
+            () -> Config.swingThroughLeaves,
+            value -> Config.swingThroughLeaves = value,
+            false);
+        builder.string(
+            combat,
+            "config.combatbackport.swingThroughCustomBlocks",
+            "config.combatbackport.swingThroughCustomBlocks.tooltip",
+            () -> join(Config.swingThroughCustomBlocks),
+            value -> Config.swingThroughCustomBlocks = split(value),
+            "");
 
         MbConfigCategory shield = builder
             .category("shield", "config.combatbackport.category.shield", UiIcons.CRAFTING_TABLE);
@@ -137,6 +176,41 @@ public class CombatConfigProvider implements MbConfigScreenProvider {
             "config.combatbackport.enableShieldTuckAway.tooltip",
             () -> Config.enableShieldTuckAway,
             value -> Config.enableShieldTuckAway = value,
+            true);
+        builder.integer(
+            shield,
+            "config.combatbackport.shieldBlockDelayTicks",
+            "config.combatbackport.shieldBlockDelayTicks.tooltip",
+            () -> Config.shieldBlockDelayTicks,
+            value -> Config.shieldBlockDelayTicks = value,
+            5,
+            0,
+            40);
+        builder.decimal(
+            shield,
+            "config.combatbackport.shieldDamageReduction",
+            "config.combatbackport.shieldDamageReduction.tooltip",
+            () -> Config.shieldDamageReduction,
+            value -> Config.shieldDamageReduction = value,
+            1.0F,
+            0.0F,
+            1.0F,
+            0.05F);
+        builder.integer(
+            shield,
+            "config.combatbackport.shieldDisableDurationTicks",
+            "config.combatbackport.shieldDisableDurationTicks.tooltip",
+            () -> Config.shieldDisableDurationTicks,
+            value -> Config.shieldDisableDurationTicks = value,
+            100,
+            0,
+            600);
+        builder.bool(
+            shield,
+            "config.combatbackport.axeAlwaysDisablesShield",
+            "config.combatbackport.axeAlwaysDisablesShield.tooltip",
+            () -> Config.axeAlwaysDisablesShield,
+            value -> Config.axeAlwaysDisablesShield = value,
             true);
         builder.string(
             shield,
@@ -170,7 +244,7 @@ public class CombatConfigProvider implements MbConfigScreenProvider {
             value -> Config.sweepingEdgeEnchantmentId = value,
             74,
             0,
-            255);
+            Config.getMaxEnchantmentId());
         builder.bool(
             enchantments,
             "config.combatbackport.enableMendingEnchantment",
@@ -186,7 +260,7 @@ public class CombatConfigProvider implements MbConfigScreenProvider {
             value -> Config.mendingEnchantmentId = value,
             75,
             0,
-            255);
+            Config.getMaxEnchantmentId());
 
         MbConfigCategory hunger = builder.category("hunger", "config.combatbackport.category.hunger", UiIcons.PORKCHOP);
         builder.bool(
@@ -195,6 +269,13 @@ public class CombatConfigProvider implements MbConfigScreenProvider {
             "config.combatbackport.enableModernHungerRegen.tooltip",
             () -> Config.enableModernHungerRegen,
             value -> Config.enableModernHungerRegen = value,
+            true);
+        builder.bool(
+            hunger,
+            "config.combatbackport.enableModernHungerExhaustion",
+            "config.combatbackport.enableModernHungerExhaustion.tooltip",
+            () -> Config.enableModernHungerExhaustion,
+            value -> Config.enableModernHungerExhaustion = value,
             true);
         builder.integer(
             hunger,
@@ -285,13 +366,6 @@ public class CombatConfigProvider implements MbConfigScreenProvider {
             () -> join(Config.customSweepItems),
             value -> Config.customSweepItems = split(value),
             "");
-        builder.bool(
-            combat,
-            "config.combatbackport.debugLogging",
-            "config.combatbackport.debugLogging.tooltip",
-            () -> Config.debugLogging,
-            value -> Config.debugLogging = value,
-            false);
 
         builder.onSave(Config::saveConfig);
     }

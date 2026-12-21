@@ -27,12 +27,46 @@ public class WeaponRegistry {
     public static final float BASE_ATTACK_SPEED = 4.0F; // Hand / generic speed (5 ticks cooldown = 0.25s)
     public static final UUID ITEM_MODIFIER_UUID = UUID.fromString("CB3F55D3-645C-4F38-A497-9C13A33DB5CF");
 
-    private static final Map<Item, Float> CACHED_SPEEDS = new HashMap<>();
-    private static final Map<Item, Boolean> CACHED_SWEEP = new HashMap<>();
+    private static final Map<ItemMetaKey, Float> CACHED_SPEEDS = new HashMap<>();
+    private static final Map<ItemMetaKey, Boolean> CACHED_SWEEP = new HashMap<>();
 
     public static final Map<String, Float> CUSTOM_SPEEDS = new HashMap<>();
     public static final Map<String, Float> CUSTOM_DAMAGES = new HashMap<>();
     public static final Set<String> CUSTOM_SWEEP_ITEMS = new HashSet<>();
+
+    private static final class ItemMetaKey {
+
+        private final Item item;
+        private final int meta;
+
+        private ItemMetaKey(Item item, int meta) {
+            this.item = item;
+            this.meta = meta;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            if (this == other) {
+                return true;
+            }
+            if (!(other instanceof ItemMetaKey)) {
+                return false;
+            }
+            ItemMetaKey key = (ItemMetaKey) other;
+            return this.item == key.item && this.meta == key.meta;
+        }
+
+        @Override
+        public int hashCode() {
+            return System.identityHashCode(this.item) * 31 + this.meta;
+        }
+    }
+
+    private static ItemMetaKey cacheKey(ItemStack stack) {
+        Item item = stack.getItem();
+        int meta = item.getHasSubtypes() ? stack.getItemDamage() : 0;
+        return new ItemMetaKey(item, meta);
+    }
 
     public static void clearCache() {
         CACHED_SPEEDS.clear();
@@ -57,13 +91,14 @@ public class WeaponRegistry {
         }
 
         // 2. Check cached speed
-        Float cached = CACHED_SPEEDS.get(item);
+        ItemMetaKey key = cacheKey(stack);
+        Float cached = CACHED_SPEEDS.get(key);
         if (cached != null) {
             return cached;
         }
 
         float speed = calculateAttackSpeed(item, stack);
-        CACHED_SPEEDS.put(item, speed);
+        CACHED_SPEEDS.put(key, speed);
         return speed;
     }
 
@@ -230,13 +265,14 @@ public class WeaponRegistry {
             return true;
         }
 
-        Boolean cached = CACHED_SWEEP.get(item);
+        ItemMetaKey key = cacheKey(stack);
+        Boolean cached = CACHED_SWEEP.get(key);
         if (cached != null) {
             return cached;
         }
 
         boolean sweep = calculateCanSweep(item, stack);
-        CACHED_SWEEP.put(item, sweep);
+        CACHED_SWEEP.put(key, sweep);
         return sweep;
     }
 
@@ -329,17 +365,13 @@ public class WeaponRegistry {
             }
         } catch (Exception ignored) {}
 
-        // TiC / Modded weapon heuristics
-        String className = item.getClass()
-            .getName()
-            .toLowerCase();
+        if (isTinkersToolItem(item)) {
+            return true;
+        }
+
         String simpleName = item.getClass()
             .getSimpleName()
             .toLowerCase();
-
-        if (className.contains("tconstruct") || className.contains("tinkers")) {
-            return true;
-        }
 
         if (simpleName.contains("sword") || simpleName.contains("blade")
             || simpleName.contains("axe")
@@ -367,6 +399,16 @@ public class WeaponRegistry {
         return false;
     }
 
+    private static boolean isTinkersToolItem(Item item) {
+        for (Class<?> clazz = item.getClass(); clazz != null && clazz != Object.class; clazz = clazz.getSuperclass()) {
+            String name = clazz.getName();
+            if ("tconstruct.library.tools.ToolCore".equals(name) || "tconstruct.library.tools.Weapon".equals(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static ToolMaterial getToolMaterial(Item item) {
         if (item instanceof ItemSword) {
             try {
@@ -388,14 +430,28 @@ public class WeaponRegistry {
         if (item == null) {
             return false;
         }
-        if (item instanceof ItemSword || item instanceof ItemAxe
-            || item instanceof ItemPickaxe
-            || item instanceof ItemSpade) {
-            return true;
-        }
         String regName = getItemRegistryName(item);
         if (regName != null && CUSTOM_DAMAGES.containsKey(regName)) {
             return true;
+        }
+        boolean toolClass = item instanceof ItemSword || item instanceof ItemAxe
+            || item instanceof ItemPickaxe
+            || item instanceof ItemSpade;
+        if (!toolClass || regName == null) {
+            return false;
+        }
+        if (regName.startsWith("minecraft:")) {
+            return true;
+        }
+        if (regName.startsWith("etfuturum:")) {
+            if (regName.toLowerCase()
+                .contains("netherite")) {
+                return true;
+            }
+            ToolMaterial mat = getToolMaterial(item);
+            return mat != null && mat.name()
+                .toLowerCase()
+                .contains("netherite");
         }
         return false;
     }

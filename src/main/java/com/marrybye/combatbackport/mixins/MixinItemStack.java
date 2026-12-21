@@ -1,9 +1,14 @@
 package com.marrybye.combatbackport.mixins;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
 import net.minecraft.entity.SharedMonsterAttributes;
 import net.minecraft.entity.ai.attributes.AttributeModifier;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -22,32 +27,55 @@ public abstract class MixinItemStack {
     @Shadow
     public abstract Item getItem();
 
+    @Shadow
+    public abstract boolean hasTagCompound();
+
+    @Shadow
+    public abstract NBTTagCompound getTagCompound();
+
     @Inject(method = "getAttributeModifiers", at = @At("RETURN"), cancellable = true)
-    private void combatbackport$getAttributeModifiers(CallbackInfoReturnable<Multimap> cir) {
+    private void combatbackport$getAttributeModifiers(CallbackInfoReturnable<Multimap<String, AttributeModifier>> cir) {
         if (!Config.enableWeaponDamageRebalance) {
             return;
         }
 
         Item item = this.getItem();
-        if (item == null || !WeaponRegistry.isRebalanceEligible(item)) {
+        if (item == null) {
+            return;
+        }
+        String regName = WeaponRegistry.getItemRegistryName(item);
+        boolean customDamage = regName != null && WeaponRegistry.CUSTOM_DAMAGES.containsKey(regName);
+        if (!customDamage && !WeaponRegistry.isRebalanceEligible(item)) {
+            return;
+        }
+        if (this.hasTagCompound() && this.getTagCompound() != null
+            && this.getTagCompound()
+                .hasKey("AttributeModifiers", 9)) {
             return;
         }
 
-        Multimap original = cir.getReturnValue();
-        if (original == null) {
+        double rebalanced = WeaponRegistry.getRebalancedDamage(item, (ItemStack) (Object) this);
+        if (rebalanced < 0.0D) {
             return;
         }
 
         String key = SharedMonsterAttributes.attackDamage.getAttributeUnlocalizedName();
-        if (original.containsKey(key)) {
-            double rebalanced = WeaponRegistry.getRebalancedDamage(item, (ItemStack) (Object) this);
-            if (rebalanced >= 0) {
-                Multimap copy = HashMultimap.create(original);
-                copy.removeAll(key);
-                copy.put(key, new AttributeModifier(WeaponRegistry.ITEM_MODIFIER_UUID, "Tool modifier", rebalanced, 0));
-                cir.setReturnValue(copy);
+        Multimap<String, AttributeModifier> original = cir.getReturnValue();
+        Multimap<String, AttributeModifier> copy = original != null ? HashMultimap.create(original)
+            : HashMultimap.create();
+
+        List<AttributeModifier> toRemove = new ArrayList<>();
+        for (Map.Entry<String, AttributeModifier> entry : copy.entries()) {
+            AttributeModifier modifier = entry.getValue();
+            if (key.equals(entry.getKey()) && modifier != null
+                && WeaponRegistry.ITEM_MODIFIER_UUID.equals(modifier.getID())) {
+                toRemove.add(modifier);
             }
         }
+        for (AttributeModifier modifier : toRemove) {
+            copy.remove(key, modifier);
+        }
+        copy.put(key, new AttributeModifier(WeaponRegistry.ITEM_MODIFIER_UUID, "Weapon modifier", rebalanced, 0));
+        cir.setReturnValue(copy);
     }
-
 }

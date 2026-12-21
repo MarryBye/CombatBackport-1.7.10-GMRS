@@ -10,14 +10,14 @@ public class EtFuturumCompat {
     private static Boolean mendingEnabled = null;
     private static Integer mendingId = null;
 
-    public static boolean isEtFuturumLoaded() {
+    private static boolean isEtFuturumLoaded() {
         if (etFuturumLoaded == null) {
             etFuturumLoaded = Loader.isModLoaded("etfuturum");
         }
         return etFuturumLoaded;
     }
 
-    public static boolean isEtFuturumMendingEnabled() {
+    public static boolean isMendingEnabledInEtFuturum() {
         if (!isEtFuturumLoaded()) {
             return false;
         }
@@ -33,12 +33,8 @@ public class EtFuturumCompat {
         return mendingEnabled;
     }
 
-    public static boolean isMendingEnabledInEtFuturum() {
-        return isEtFuturumMendingEnabled();
-    }
-
     public static int getEtFuturumMendingId() {
-        if (!isEtFuturumMendingEnabled()) {
+        if (!isMendingEnabledInEtFuturum()) {
             return -1;
         }
         if (mendingId == null) {

@@ -27,4 +27,12 @@ public class ModelShield extends ModelBase {
         this.plate.render(0.0625F);
         this.handle.render(0.0625F);
     }
+
+    public void renderPlate() {
+        this.plate.render(0.0625F);
+    }
+
+    public void renderHandle() {
+        this.handle.render(0.0625F);
+    }
 }

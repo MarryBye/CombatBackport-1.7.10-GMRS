@@ -2,7 +2,7 @@ package com.marrybye.combatbackport.client.particle;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.particle.EntityFX;
-import net.minecraft.client.renderer.OpenGlHelper;
+import net.minecraft.client.renderer.ActiveRenderInfo;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.World;
@@ -25,14 +25,15 @@ public class EntitySweepFX extends EntityFX {
         new ResourceLocation("combatbackport", "textures/particle/sweep_6.png"),
         new ResourceLocation("combatbackport", "textures/particle/sweep_7.png") };
 
-    private final float sweepYaw;
-    private final float maxScale;
+    // 26.4 AttackSweepParticle uses quadSize = 1.0F; its vertices are generated at +/- quadSize.
+    private static final float HALF_SIZE = 1.0F;
 
-    public EntitySweepFX(World world, double x, double y, double z, float yaw) {
+    private final float brightness;
+
+    public EntitySweepFX(World world, double x, double y, double z) {
         super(world, x, y, z, 0.0D, 0.0D, 0.0D);
-        this.sweepYaw = yaw;
         this.particleMaxAge = 4;
-        this.maxScale = 1.4F;
+        this.brightness = this.rand.nextFloat() * 0.6F + 0.4F;
         this.noClip = true;
         this.motionX = 0.0D;
         this.motionY = 0.0D;
@@ -77,31 +78,62 @@ public class EntitySweepFX extends EntityFX {
             .getTextureManager()
             .bindTexture(currentTexture);
 
+        GL11.glPushAttrib(
+            GL11.GL_ENABLE_BIT | GL11.GL_LIGHTING_BIT
+                | GL11.GL_COLOR_BUFFER_BIT
+                | GL11.GL_DEPTH_BUFFER_BIT
+                | GL11.GL_CURRENT_BIT);
         GL11.glPushMatrix();
-        GL11.glDepthMask(false);
-        GL11.glEnable(GL11.GL_BLEND);
-        OpenGlHelper.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, 1, 0);
-        GL11.glDisable(GL11.GL_CULL_FACE);
+        try {
+            GL11.glDepthMask(false);
+            GL11.glEnable(GL11.GL_BLEND);
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            GL11.glDisable(GL11.GL_CULL_FACE);
+            GL11.glDisable(GL11.GL_LIGHTING);
+            GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
 
-        GL11.glTranslatef(px, py, pz);
-        GL11.glRotatef(-this.sweepYaw, 0.0F, 1.0F, 0.0F);
-        GL11.glScalef(this.maxScale, this.maxScale, this.maxScale);
+            // 26.4 AttackSweepParticle uses an unrotated camera-facing billboard (LOOKAT_XYZ). The particle is
+            // spawned in front of the attacker, but its quad is never rolled by the attacker's yaw; doing so made the
+            // sweep appear upside down or mirrored depending on the direction the player was facing.
+            float rightX = ActiveRenderInfo.rotationX;
+            float rightZ = ActiveRenderInfo.rotationZ;
+            float upX = ActiveRenderInfo.rotationYZ;
+            float upY = ActiveRenderInfo.rotationXZ;
+            float upZ = ActiveRenderInfo.rotationXY;
 
-        Tessellator tess = Tessellator.instance;
-        tess.startDrawingQuads();
-        tess.setColorRGBA_F(1.0F, 1.0F, 1.0F, 1.0F);
-        tess.setBrightness(15728880);
-
-        float half = 0.5F;
-        tess.addVertexWithUV(-half, 0.0D, -half, 0.0D, 1.0D);
-        tess.addVertexWithUV(half, 0.0D, -half, 1.0D, 1.0D);
-        tess.addVertexWithUV(half, 0.0D, half, 1.0D, 0.0D);
-        tess.addVertexWithUV(-half, 0.0D, half, 0.0D, 0.0D);
-        tess.draw();
-
-        GL11.glEnable(GL11.GL_CULL_FACE);
-        GL11.glDisable(GL11.GL_BLEND);
-        GL11.glDepthMask(true);
-        GL11.glPopMatrix();
+            Tessellator tess = Tessellator.instance;
+            tess.startDrawingQuads();
+            tess.setColorRGBA_F(this.brightness, this.brightness, this.brightness, 1.0F);
+            tess.setBrightness(15728880);
+            tess.addVertexWithUV(
+                px - rightX * HALF_SIZE - upX * HALF_SIZE,
+                py - upY * HALF_SIZE,
+                pz - rightZ * HALF_SIZE - upZ * HALF_SIZE,
+                1.0D,
+                1.0D);
+            tess.addVertexWithUV(
+                px - rightX * HALF_SIZE + upX * HALF_SIZE,
+                py + upY * HALF_SIZE,
+                pz - rightZ * HALF_SIZE + upZ * HALF_SIZE,
+                1.0D,
+                0.0D);
+            tess.addVertexWithUV(
+                px + rightX * HALF_SIZE + upX * HALF_SIZE,
+                py + upY * HALF_SIZE,
+                pz + rightZ * HALF_SIZE + upZ * HALF_SIZE,
+                0.0D,
+                0.0D);
+            tess.addVertexWithUV(
+                px + rightX * HALF_SIZE - upX * HALF_SIZE,
+                py - upY * HALF_SIZE,
+                pz + rightZ * HALF_SIZE - upZ * HALF_SIZE,
+                0.0D,
+                1.0D);
+            tess.draw();
+            GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+        } finally {
+            GL11.glPopMatrix();
+            GL11.glPopAttrib();
+        }
     }
 }
