@@ -27,6 +27,7 @@ import net.minecraftforge.oredict.ShapedOreRecipe;
 import com.marrybye.combatbackport.api.ICombatPlayer;
 import com.marrybye.combatbackport.combat.CombatManager;
 import com.marrybye.combatbackport.combat.MovementAccess;
+import com.marrybye.combatbackport.combat.ServerClock;
 import com.marrybye.combatbackport.combat.ServerTickAccess;
 import com.marrybye.combatbackport.combat.enchantment.EnchantmentMending;
 import com.marrybye.combatbackport.combat.enchantment.EnchantmentSweepingEdge;
@@ -258,10 +259,11 @@ public class CommonProxy {
         if (server == null || server.getConfigurationManager() == null) {
             return;
         }
+        int elapsedTicks = ServerClock.advance();
         boolean resync = Config.consumeResyncRequest();
         for (Object entry : server.getConfigurationManager().playerEntityList) {
             if (entry instanceof ServerTickAccess) {
-                ((ServerTickAccess) entry).combatbackport$serverTick();
+                ((ServerTickAccess) entry).combatbackport$serverTick(elapsedTicks);
             }
             if (resync && entry instanceof EntityPlayerMP) {
                 CombatPacketHandler.INSTANCE.sendTo(PacketSyncConfig.fromConfig(), (EntityPlayerMP) entry);

@@ -21,8 +21,10 @@ used and recorded in the relevant section.
   cooldown resets when the hotbar slot changes or another item appears in the selected slot; the server handles every
   `C09PacketHeldItemChange`, closing the one-tick `A -> B -> A` swap bypass. A swing at empty air resets it as well, as in
   1.9/26.4; `enableAirSwingCooldown` turns that off.
-- Attack, shield, and hunger timers advance once per server tick. 1.7.10 updates a player once per movement packet, so
-  a client that sends extra packets cannot recharge or regenerate faster.
+- Attack, shield, and hunger timers follow the real time of the server, 20 ticks per second. 1.7.10 updates a player
+  once per movement packet, so a client that sends extra packets cannot recharge or regenerate faster. A server running
+  below 20 TPS still charges attacks at the speed the attack indicator shows.
+- The immunity of a target after a hit is shortened by the time a slow server has missed, for player melee attacks only.
 - Speed and damage can be overridden per item in the config. The server sends its active combat, shield, Swing Through
   Grass, and custom item tables to connected clients as a runtime override that is restored when leaving the server.
 - Combat sounds are played from the server: crit, knockback, sweep, strong, weak, and no-damage hits. A sprint hit plays

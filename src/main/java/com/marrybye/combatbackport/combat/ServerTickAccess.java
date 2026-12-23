@@ -5,12 +5,16 @@ package com.marrybye.combatbackport.combat;
  *
  * <p>
  * In 1.7.10 the server runs {@code EntityPlayer#onUpdate} once per received movement packet, so every timer advanced
- * there can be sped up by a client that sends extra packets. 26.4 advances these timers once per server tick.
+ * there can be sped up by a client that sends extra packets. The server clock advances these timers instead.
  */
 public interface ServerTickAccess {
 
-    /** Advances the attack, shield and hunger timers. Called exactly once per server tick. */
-    void combatbackport$serverTick();
+    /**
+     * Advances the attack, shield and hunger timers. Called exactly once per server tick.
+     *
+     * @param elapsedTicks combat ticks that passed in real time, see {@link ServerClock#advance()}
+     */
+    void combatbackport$serverTick(int elapsedTicks);
 
     /**
      * Consumes one hunger update. The small reserve only absorbs network jitter.

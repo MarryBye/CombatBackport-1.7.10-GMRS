@@ -13,6 +13,7 @@ import com.marrybye.combatbackport.client.TooltipHandler;
 import com.marrybye.combatbackport.client.particle.EntitySweepFX;
 import com.marrybye.combatbackport.client.renderer.ShieldItemRenderer;
 import com.marrybye.combatbackport.combat.ItemUseAccess;
+import com.marrybye.combatbackport.combat.ServerClock;
 import com.marrybye.combatbackport.combat.item.ItemShield;
 import com.marrybye.mbui.api.MbUiRegistry;
 
@@ -104,6 +105,15 @@ public class ClientProxy extends CommonProxy {
             ICombatPlayer combatPlayer = (ICombatPlayer) mc.thePlayer;
             combatPlayer.setTicksSinceLastSwing(ticksSinceLastSwing);
             combatPlayer.setShieldCooldown(shieldCooldown);
+        }
+    }
+
+    @SubscribeEvent
+    public void onClientTick(TickEvent.ClientTickEvent event) {
+        // The integrated server does not tick while the game is paused, and the pause must not charge anything.
+        if (Minecraft.getMinecraft()
+            .isGamePaused()) {
+            ServerClock.restart();
         }
     }
 

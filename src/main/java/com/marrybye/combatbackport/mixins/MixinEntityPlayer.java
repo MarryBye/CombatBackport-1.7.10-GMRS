@@ -128,19 +128,18 @@ public abstract class MixinEntityPlayer extends EntityLivingBase
     }
 
     @Unique
-    private void combatbackport$advanceCooldowns() {
-        this.combatbackport$ticksSinceLastSwing++;
-        if (this.combatbackport$shieldCooldown > 0) {
-            this.combatbackport$shieldCooldown--;
-        }
+    private void combatbackport$advanceCooldowns(int ticks) {
+        this.combatbackport$ticksSinceLastSwing += ticks;
+        this.combatbackport$shieldCooldown = Math.max(0, this.combatbackport$shieldCooldown - ticks);
     }
 
     @Override
-    public void combatbackport$serverTick() {
-        combatbackport$advanceCooldowns();
+    public void combatbackport$serverTick(int elapsedTicks) {
+        combatbackport$advanceCooldowns(elapsedTicks);
         boolean raised = this.itemInUse != null && this.itemInUse.getItem() instanceof ItemShield;
-        this.combatbackport$shieldRaisedTicks = raised ? this.combatbackport$shieldRaisedTicks + 1 : 0;
-        this.combatbackport$foodTickBudget = Math.min(this.combatbackport$foodTickBudget + 1, FOOD_TICK_RESERVE);
+        this.combatbackport$shieldRaisedTicks = raised ? this.combatbackport$shieldRaisedTicks + elapsedTicks : 0;
+        this.combatbackport$foodTickBudget = Math
+            .min(this.combatbackport$foodTickBudget + elapsedTicks, FOOD_TICK_RESERVE);
         this.combatbackport$fallbackCharge = -1.0F;
     }
 
@@ -165,7 +164,7 @@ public abstract class MixinEntityPlayer extends EntityLivingBase
     private void combatbackport$onPlayerUpdate(CallbackInfo ci) {
         // The server runs onUpdate once per movement packet; its timers advance in combatbackport$serverTick instead.
         if (this.worldObj.isRemote) {
-            combatbackport$advanceCooldowns();
+            combatbackport$advanceCooldowns(1);
         }
         if (!this.combatbackport$hasLastTickPos) {
             this.combatbackport$lastTickX = this.posX;
