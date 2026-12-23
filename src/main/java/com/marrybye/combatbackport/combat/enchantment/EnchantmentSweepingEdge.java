@@ -11,7 +11,7 @@ public class EnchantmentSweepingEdge extends Enchantment {
 
     public EnchantmentSweepingEdge(int id, int weight) {
         super(id, weight, EnumEnchantmentType.weapon);
-        this.setName("combatbackport.sweeping");
+        this.setName("combatbackport.sweeping_edge");
     }
 
     @Override

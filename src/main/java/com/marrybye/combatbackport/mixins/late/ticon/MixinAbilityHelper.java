@@ -19,6 +19,7 @@ import com.marrybye.combatbackport.api.ICombatPlayer;
 import com.marrybye.combatbackport.combat.CombatManager;
 import com.marrybye.combatbackport.combat.MovementAccess;
 import com.marrybye.combatbackport.combat.WeaponRegistry;
+import com.marrybye.combatbackport.compat.EtFuturumCompat;
 import com.marrybye.combatbackport.compat.TiCAttackContext;
 
 import tconstruct.library.tools.AbilityHelper;
@@ -42,10 +43,12 @@ public abstract class MixinAbilityHelper {
         if (player instanceof ICombatPlayer) {
             ICombatPlayer combatPlayer = (ICombatPlayer) player;
             float charge = combatPlayer.getCooledAttackStrength(0.5F);
-            TiCAttackContext.charge = charge;
-            TiCAttackContext.baseDamage = amount;
-            TiCAttackContext.attempted = true;
-            TiCAttackContext.succeeded = false;
+            TiCAttackContext context = TiCAttackContext.get();
+            context.charge = charge;
+            context.baseDamage = amount;
+            context.attempted = true;
+            context.succeeded = false;
+            context.sprinting = player.isSprinting();
             boolean previousHandled = combatPlayer.isAttackScalingHandled();
             combatPlayer.setAttackScalingHandled(true);
             try {
@@ -57,7 +60,7 @@ public abstract class MixinAbilityHelper {
                 combatPlayer.resetAttackCooldown();
                 CombatManager.syncCooldownToClient(player);
                 boolean result = original.call(target, source, scaledAmount);
-                TiCAttackContext.succeeded = result;
+                context.succeeded = result;
                 return result;
             } finally {
                 combatPlayer.setAttackScalingHandled(previousHandled);
@@ -96,12 +99,14 @@ public abstract class MixinAbilityHelper {
         remap = false)
     private static void combatbackport$afterTiCAttack(ItemStack stack, EntityLivingBase attacker, Entity target,
         ToolCore tool, int slot, CallbackInfoReturnable<Boolean> cir) {
-        boolean attempted = TiCAttackContext.attempted;
-        boolean success = cir.getReturnValue() && TiCAttackContext.succeeded;
-        float charge = TiCAttackContext.charge;
-        float baseDamage = TiCAttackContext.baseDamage;
-        TiCAttackContext.attempted = false;
-        TiCAttackContext.succeeded = false;
+        TiCAttackContext context = TiCAttackContext.get();
+        boolean attempted = context.attempted;
+        boolean success = cir.getReturnValue() && context.succeeded;
+        boolean sprinting = context.sprinting;
+        float charge = context.charge;
+        float baseDamage = context.baseDamage;
+        context.attempted = false;
+        context.succeeded = false;
         if (!attempted || !(attacker instanceof EntityPlayer)) {
             return;
         }
@@ -116,16 +121,13 @@ public abstract class MixinAbilityHelper {
             return;
         }
         boolean isFullyCharged = !Config.enableAttackCooldown || charge > 0.9F;
-        boolean knockbackAttack = player.isSprinting() && isFullyCharged;
-        if (!Config.enableKnockbackScaling && player.isSprinting()) {
-            knockbackAttack = true;
-        }
+        boolean knockbackAttack = sprinting && (isFullyCharged || !Config.enableKnockbackScaling);
         boolean isCritical = player.fallDistance > 0.0F && !player.onGround
             && !player.isOnLadder()
             && !player.isInWater()
             && !player.isPotionActive(Potion.blindness)
             && player.ridingEntity == null
-            && !player.isSprinting()
+            && !sprinting
             && isFullyCharged
             && target instanceof EntityLivingBase;
         double maxSweepSpeed = player.getAIMoveSpeed() * 2.5D;
@@ -138,19 +140,49 @@ public abstract class MixinAbilityHelper {
             && slowEnoughForSweep
             && WeaponRegistry.canSweep(stack);
 
-        if (knockbackAttack) {
-            playAttackSound(player, "combatbackport:entity.player.attack.knockback");
-        } else if (isCritical) {
-            playAttackSound(player, "combatbackport:entity.player.attack.crit");
-        } else if (!sweep) {
-            playAttackSound(
-                player,
-                isFullyCharged ? "combatbackport:entity.player.attack.strong"
-                    : "combatbackport:entity.player.attack.weak");
+        if (!EtFuturumCompat.playsHitSound(target)) {
+            // 26.4 plays the knockback sound in addition to the strong hit sound.
+            if (knockbackAttack) {
+                playAttackSound(player, "combatbackport:entity.player.attack.knockback");
+            }
+            if (isCritical) {
+                playAttackSound(player, "combatbackport:entity.player.attack.crit");
+            } else if (!sweep) {
+                playAttackSound(
+                    player,
+                    isFullyCharged ? "combatbackport:entity.player.attack.strong"
+                        : "combatbackport:entity.player.attack.weak");
+            }
         }
         if (sweep) {
             CombatManager.performSweepAttack(player, target, stack, charge, baseDamage);
         }
+    }
+
+    @WrapOperation(
+        method = "calcKnockback",
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/entity/Entity;isSprinting()Z", remap = true),
+        remap = false)
+    private static boolean combatbackport$scaleTiCSprintKnockback(Entity attacker, Operation<Boolean> original) {
+        if (!original.call(attacker)) {
+            return false;
+        }
+        TiCAttackContext context = TiCAttackContext.get();
+        return !Config.enableAttackCooldown || !Config.enableKnockbackScaling
+            || !context.attempted
+            || context.charge > 0.9F;
+    }
+
+    @WrapOperation(
+        method = "onLeftClickEntity(Lnet/minecraft/item/ItemStack;Lnet/minecraft/entity/EntityLivingBase;Lnet/minecraft/entity/Entity;Ltconstruct/library/tools/ToolCore;I)Z",
+        at = @At(
+            value = "INVOKE",
+            target = "Lnet/minecraft/entity/player/EntityPlayer;addExhaustion(F)V",
+            remap = true),
+        remap = false)
+    private static void combatbackport$modernTiCAttackExhaustion(EntityPlayer player, float exhaustion,
+        Operation<Void> original) {
+        original.call(player, Config.enableModernHungerExhaustion && exhaustion == 0.3F ? 0.1F : exhaustion);
     }
 
     private static void playAttackSound(EntityPlayer player, String sound) {

@@ -1,7 +1,7 @@
 attribute.name.generic.attackSpeed=Attack Speed
 item.combatbackport.shield.name=Shield
 tooltip.combatbackport.shield_pattern=Decorated with Banner
-enchantment.combatbackport.sweeping=Sweeping Edge
+enchantment.combatbackport.sweeping_edge=Sweeping Edge
 enchantment.combatbackport.mending=Mending
 chat.combatbackport.enchant_id_conflict=§6[Combat Backport] §eWarning: %s enchantment ID (§c%s§e) is occupied by "§c%s§e"! Reassigned to free ID §a%s§e. Please check §fcombatbackport.cfg§e.
 chat.combatbackport.enchant_id_invalid=§6[Combat Backport] §eWarning: Invalid %s enchantment ID (§c%s§e)! Reassigned to free ID §a%s§e. Please check §fcombatbackport.cfg§e.

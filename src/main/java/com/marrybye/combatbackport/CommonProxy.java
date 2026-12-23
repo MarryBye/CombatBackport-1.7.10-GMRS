@@ -3,26 +3,21 @@ package com.marrybye.combatbackport;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 import net.minecraft.enchantment.Enchantment;
 import net.minecraft.enchantment.EnchantmentData;
-import net.minecraft.entity.passive.EntityVillager;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.nbt.NBTTagList;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.ChatComponentText;
 import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.util.IChatComponent;
 import net.minecraft.util.WeightedRandomChestContent;
 import net.minecraft.util.WeightedRandomFishable;
-import net.minecraft.village.MerchantRecipe;
-import net.minecraft.village.MerchantRecipeList;
 import net.minecraftforge.common.ChestGenHooks;
 import net.minecraftforge.common.FishingHooks;
 import net.minecraftforge.common.MinecraftForge;
@@ -32,6 +27,7 @@ import net.minecraftforge.oredict.ShapedOreRecipe;
 import com.marrybye.combatbackport.api.ICombatPlayer;
 import com.marrybye.combatbackport.combat.CombatManager;
 import com.marrybye.combatbackport.combat.MovementAccess;
+import com.marrybye.combatbackport.combat.ServerTickAccess;
 import com.marrybye.combatbackport.combat.enchantment.EnchantmentMending;
 import com.marrybye.combatbackport.combat.enchantment.EnchantmentSweepingEdge;
 import com.marrybye.combatbackport.combat.item.ItemShield;
@@ -48,7 +44,6 @@ import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.PlayerEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
 import cpw.mods.fml.common.registry.GameRegistry;
-import cpw.mods.fml.common.registry.VillagerRegistry;
 import cpw.mods.fml.relauncher.Side;
 
 public class CommonProxy {
@@ -150,7 +145,7 @@ public class CommonProxy {
             if (conflict) {
                 conflictRecords.add(
                     new ConflictRecord(
-                        "enchantment.combatbackport.sweeping",
+                        "enchantment.combatbackport.sweeping_edge",
                         configuredId,
                         finalId,
                         conflictingName,
@@ -170,7 +165,12 @@ public class CommonProxy {
             }
         } else {
             conflictRecords.add(
-                new ConflictRecord("enchantment.combatbackport.sweeping", configuredId, -1, conflictingName, invalid));
+                new ConflictRecord(
+                    "enchantment.combatbackport.sweeping_edge",
+                    configuredId,
+                    -1,
+                    conflictingName,
+                    invalid));
             CombatBackport.LOG
                 .error("Could not find any free enchantment ID for Sweeping Edge! Enchantment registration skipped.");
         }
@@ -250,6 +250,26 @@ public class CommonProxy {
     }
 
     @SubscribeEvent
+    public void onServerTick(TickEvent.ServerTickEvent event) {
+        if (event.phase != TickEvent.Phase.START) {
+            return;
+        }
+        MinecraftServer server = MinecraftServer.getServer();
+        if (server == null || server.getConfigurationManager() == null) {
+            return;
+        }
+        boolean resync = Config.consumeResyncRequest();
+        for (Object entry : server.getConfigurationManager().playerEntityList) {
+            if (entry instanceof ServerTickAccess) {
+                ((ServerTickAccess) entry).combatbackport$serverTick();
+            }
+            if (resync && entry instanceof EntityPlayerMP) {
+                CombatPacketHandler.INSTANCE.sendTo(PacketSyncConfig.fromConfig(), (EntityPlayerMP) entry);
+            }
+        }
+    }
+
+    @SubscribeEvent
     public void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent event) {
         if (event.player instanceof ICombatPlayer) {
             ICombatPlayer combatPlayer = (ICombatPlayer) event.player;
@@ -263,9 +283,7 @@ public class CommonProxy {
 
     @SubscribeEvent
     public void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
-        if (event.player instanceof ICombatPlayer) {
-            ((ICombatPlayer) event.player).setShieldCooldown(0);
-        }
+        // The shield cooldown is kept, as in 26.4; the new client player entity receives it from the sync below.
         MovementAccess.resetMovementTracking(event.player);
         CombatManager.broadcastShieldState(event.player, 0);
         CombatManager.syncCooldownToClient(event.player);
@@ -382,48 +400,6 @@ public class CommonProxy {
             ItemStack fishingBook = new ItemStack(Items.enchanted_book);
             Items.enchanted_book.addEnchantment(fishingBook, mendingData);
             FishingHooks.addTreasure(new WeightedRandomFishable(fishingBook, 1));
-
-            VillagerRegistry.instance()
-                .registerVillageTradeHandler(1, new VillagerRegistry.IVillageTradeHandler() {
-
-                    @Override
-                    public void manipulateTradesForVillager(EntityVillager villager, MerchantRecipeList recipeList,
-                        Random random) {
-                        if (recipeList == null || random.nextFloat() >= 0.08F) {
-                            return;
-                        }
-                        int mendingId = mendingData.enchantmentobj.effectId;
-                        for (Object entry : recipeList) {
-                            if (entry instanceof MerchantRecipe
-                                && isMendingBook(((MerchantRecipe) entry).getItemToSell(), mendingId)) {
-                                return;
-                            }
-                        }
-                        ItemStack sell = new ItemStack(Items.enchanted_book);
-                        Items.enchanted_book.addEnchantment(sell, mendingData);
-                        ItemStack buy = new ItemStack(Items.emerald, 10 + random.nextInt(29));
-                        MerchantRecipe recipe = new MerchantRecipe(buy, new ItemStack(Items.book), sell);
-                        recipeList.addToListWithCheck(recipe);
-                    }
-                });
         }
-    }
-
-    private static boolean isMendingBook(ItemStack stack, int enchantmentId) {
-        if (stack == null || stack.getItem() != Items.enchanted_book || !stack.hasTagCompound()) {
-            return false;
-        }
-        NBTTagCompound tag = stack.getTagCompound();
-        if (!tag.hasKey("StoredEnchantments", 9)) {
-            return false;
-        }
-        NBTTagList stored = tag.getTagList("StoredEnchantments", 10);
-        for (int i = 0; i < stored.tagCount(); i++) {
-            if (stored.getCompoundTagAt(i)
-                .getShort("id") == enchantmentId) {
-                return true;
-            }
-        }
-        return false;
     }
 }

@@ -105,8 +105,11 @@ public abstract class MixinItemRenderer {
     }
 
     private static boolean sameDisplayItem(ItemStack a, ItemStack b) {
-        return a.getItem() == b.getItem() && a.getItemDamage() == b.getItemDamage()
-            && ItemStack.areItemStackTagsEqual(a, b);
+        // Durability and NBT change while a tool is used (Tinkers' Construct, energy items) and, as in vanilla, must
+        // not
+        // replay the equip animation.
+        return a.getItem() == b.getItem() && (a.getItem()
+            .isDamageable() || a.getItemDamage() == b.getItemDamage());
     }
 
     @WrapOperation(

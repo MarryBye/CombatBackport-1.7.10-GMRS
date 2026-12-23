@@ -2,10 +2,9 @@ package com.marrybye.combatbackport.compat;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.init.Items;
@@ -26,9 +25,9 @@ import com.marrybye.combatbackport.combat.item.ItemShield;
 
 public class TwoHandedCompat {
 
-    private static final Map<String, Boolean> CACHED_TWO_HANDED = new HashMap<>();
-    private static final Map<String, Boolean> CACHED_RANGED = new HashMap<>();
-    private static final Map<Class<?>, Method> CACHED_METHODS = new HashMap<>();
+    private static final Map<String, Boolean> CACHED_TWO_HANDED = new ConcurrentHashMap<>();
+    private static final Map<String, Boolean> CACHED_RANGED = new ConcurrentHashMap<>();
+    private static final Map<Class<?>, Method> CACHED_METHODS = new ConcurrentHashMap<>();
     private static final Method NO_METHOD;
 
     static {
@@ -39,8 +38,8 @@ public class TwoHandedCompat {
         NO_METHOD = dummy;
     }
 
-    public static final Set<String> CUSTOM_TWO_HANDED = new HashSet<>();
-    public static final Set<String> CUSTOM_RANGED = new HashSet<>();
+    public static final Set<String> CUSTOM_TWO_HANDED = ConcurrentHashMap.newKeySet();
+    public static final Set<String> CUSTOM_RANGED = ConcurrentHashMap.newKeySet();
 
     private static Field alwaysEdibleField = null;
     private static boolean alwaysEdibleFieldChecked = false;

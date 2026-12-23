@@ -23,7 +23,7 @@ public class Config {
     public static boolean enableSweepAttack = true;
     public static boolean enableDamageScaling = true;
     public static boolean enableKnockbackScaling = true;
-    public static boolean enableAirSwingCooldown = false;
+    public static boolean enableAirSwingCooldown = true;
     public static boolean enableItemSwitchCooldown = true;
     public static boolean enableItemReequipAnimation = true;
 
@@ -68,6 +68,7 @@ public class Config {
     public static String[] customTwoHandedWeapons = new String[0];
     public static String[] customRangedWeapons = new String[0];
 
+    private static volatile boolean resyncRequested = false;
     private static boolean serverSyncActive = false;
     private static ServerSyncSnapshot localSnapshot = null;
 
@@ -201,7 +202,7 @@ public class Config {
             "enableAirSwingCooldown",
             "combat",
             enableAirSwingCooldown,
-            "Reset attack cooldown when swinging at empty air. Vanilla 1.9/26.4 does not do this; default false.");
+            "Reset attack cooldown when swinging at empty air, as in 1.9+.");
 
         enableItemSwitchCooldown = configuration.getBoolean(
             "enableItemSwitchCooldown",
@@ -516,7 +517,10 @@ public class Config {
             String[] parts = entry.split("=");
             if (parts.length == 2) {
                 try {
-                    WeaponRegistry.CUSTOM_SPEEDS.put(parts[0].trim(), Float.parseFloat(parts[1].trim()));
+                    float speed = Float.parseFloat(parts[1].trim());
+                    if (speed > 0.0F && !Float.isInfinite(speed)) {
+                        WeaponRegistry.CUSTOM_SPEEDS.put(parts[0].trim(), speed);
+                    }
                 } catch (NumberFormatException ignored) {}
             }
         }
@@ -526,7 +530,10 @@ public class Config {
             String[] parts = entry.split("=");
             if (parts.length == 2) {
                 try {
-                    WeaponRegistry.CUSTOM_DAMAGES.put(parts[0].trim(), Float.parseFloat(parts[1].trim()));
+                    float damage = Float.parseFloat(parts[1].trim());
+                    if (damage >= 0.0F && !Float.isInfinite(damage)) {
+                        WeaponRegistry.CUSTOM_DAMAGES.put(parts[0].trim(), damage);
+                    }
                 } catch (NumberFormatException ignored) {}
             }
         }
@@ -569,7 +576,7 @@ public class Config {
             .set(serverValues.enableDamageScaling);
         configuration.get("combat", "enableKnockbackScaling", true, "Suppress sprint knockback on partial charge.")
             .set(serverValues.enableKnockbackScaling);
-        configuration.get("combat", "enableAirSwingCooldown", false, "Reset cooldown on an air swing.")
+        configuration.get("combat", "enableAirSwingCooldown", true, "Reset cooldown on an air swing.")
             .set(serverValues.enableAirSwingCooldown);
         configuration.get("combat", "enableItemSwitchCooldown", true, "Reset cooldown on item switch.")
             .set(serverValues.enableItemSwitchCooldown);
@@ -643,5 +650,15 @@ public class Config {
 
         configuration.save();
         refreshWeaponCaches();
+        resyncRequested = true;
+    }
+
+    /** Lets the server thread send changed options to players who are already connected (LAN guests). */
+    public static boolean consumeResyncRequest() {
+        if (!resyncRequested) {
+            return false;
+        }
+        resyncRequested = false;
+        return true;
     }
 }

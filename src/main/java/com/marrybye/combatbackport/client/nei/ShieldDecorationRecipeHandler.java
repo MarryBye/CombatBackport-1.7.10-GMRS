@@ -14,12 +14,17 @@ import cpw.mods.fml.common.registry.GameRegistry;
 
 public class ShieldDecorationRecipeHandler extends ShapelessRecipeHandler {
 
-    private static Item getBannerItem() {
-        Item item = GameRegistry.findItem("etfuturum", "banner");
-        if (item == null) {
-            item = GameRegistry.findItem("ganyssurface", "banner");
+    /** Mods that add banners, in order of preference. Villager Trades Backport adds its own only without Et Futurum. */
+    private static final String[] BANNER_MODS = { "etfuturum", "ganyssurface", "villagertradesbackport" };
+
+    static Item getBannerItem() {
+        for (String modId : BANNER_MODS) {
+            Item item = GameRegistry.findItem(modId, "banner");
+            if (item != null) {
+                return item;
+            }
         }
-        return item;
+        return null;
     }
 
     private static ItemStack getSampleBanner() {

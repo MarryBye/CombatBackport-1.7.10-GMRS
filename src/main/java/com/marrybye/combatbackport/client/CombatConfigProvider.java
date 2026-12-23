@@ -96,7 +96,7 @@ public class CombatConfigProvider implements MbConfigScreenProvider {
             "config.combatbackport.enableAirSwingCooldown.tooltip",
             () -> Config.enableAirSwingCooldown,
             value -> Config.enableAirSwingCooldown = value,
-            false);
+            true);
         builder.bool(
             combat,
             "config.combatbackport.enableItemSwitchCooldown",

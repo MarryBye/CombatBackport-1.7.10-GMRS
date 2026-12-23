@@ -12,6 +12,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import com.marrybye.combatbackport.Config;
+import com.marrybye.combatbackport.combat.ServerTickAccess;
 
 /**
  * Replaces the 1.7.10 hunger update with the modern (26.4) health regeneration rules. The 26.4 constants are used
@@ -50,16 +51,20 @@ public abstract class MixinFoodStats {
         if (player == null || player.worldObj == null || player.worldObj.isRemote) {
             return;
         }
+        // The server calls this once per movement packet, so a client could otherwise speed up its own regeneration.
+        if (player instanceof ServerTickAccess && !((ServerTickAccess) player).combatbackport$consumeFoodTick()) {
+            return;
+        }
 
         EnumDifficulty difficulty = player.worldObj.difficultySetting;
         boolean naturalRegen = player.worldObj.getGameRules()
             .getGameRuleBooleanValue("naturalRegeneration");
 
         // 26.4 ServerPlayer.tickRegeneration: Peaceful restores saturation every 20 ticks and one hunger point every
-        // 10 ticks while food is missing. The naturalRegeneration gamerule only gates the direct heal.
-        if (difficulty == EnumDifficulty.PEACEFUL) {
+        // 10 ticks while food is missing. The naturalRegeneration gamerule gates all of it.
+        if (difficulty == EnumDifficulty.PEACEFUL && naturalRegen) {
             if (player.ticksExisted % 20 == 0) {
-                if (naturalRegen && player.getHealth() < player.getMaxHealth()) {
+                if (player.getHealth() < player.getMaxHealth()) {
                     player.heal(1.0F);
                 }
                 if (this.foodSaturationLevel < 20.0F) {

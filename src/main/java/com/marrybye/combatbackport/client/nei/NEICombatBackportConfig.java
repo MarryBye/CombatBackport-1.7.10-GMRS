@@ -1,7 +1,5 @@
 package com.marrybye.combatbackport.client.nei;
 
-import net.minecraft.item.Item;
-
 import com.marrybye.combatbackport.CombatBackport;
 import com.marrybye.combatbackport.Config;
 import com.marrybye.combatbackport.Tags;
@@ -9,7 +7,6 @@ import com.marrybye.combatbackport.Tags;
 import codechicken.nei.api.API;
 import codechicken.nei.api.IConfigureNEI;
 import cpw.mods.fml.common.Optional;
-import cpw.mods.fml.common.registry.GameRegistry;
 
 @Optional.Interface(iface = "codechicken.nei.api.IConfigureNEI", modid = "NotEnoughItems")
 public class NEICombatBackportConfig implements IConfigureNEI {
@@ -20,11 +17,7 @@ public class NEICombatBackportConfig implements IConfigureNEI {
             return;
         }
 
-        Item banner = GameRegistry.findItem("etfuturum", "banner");
-        if (banner == null) {
-            banner = GameRegistry.findItem("ganyssurface", "banner");
-        }
-        if (banner != null) {
+        if (ShieldDecorationRecipeHandler.getBannerItem() != null) {
             try {
                 ShieldDecorationRecipeHandler handler = new ShieldDecorationRecipeHandler();
                 API.registerRecipeHandler(handler);

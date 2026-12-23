@@ -1,10 +1,9 @@
 package com.marrybye.combatbackport.combat;
 
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 import net.minecraft.entity.SharedMonsterAttributes;
 import net.minecraft.entity.ai.attributes.AttributeModifier;
@@ -27,12 +26,13 @@ public class WeaponRegistry {
     public static final float BASE_ATTACK_SPEED = 4.0F; // Hand / generic speed (5 ticks cooldown = 0.25s)
     public static final UUID ITEM_MODIFIER_UUID = UUID.fromString("CB3F55D3-645C-4F38-A497-9C13A33DB5CF");
 
-    private static final Map<ItemMetaKey, Float> CACHED_SPEEDS = new HashMap<>();
-    private static final Map<ItemMetaKey, Boolean> CACHED_SWEEP = new HashMap<>();
+    // The client and the integrated server read these tables from different threads.
+    private static final Map<ItemMetaKey, Float> CACHED_SPEEDS = new ConcurrentHashMap<>();
+    private static final Map<ItemMetaKey, Boolean> CACHED_SWEEP = new ConcurrentHashMap<>();
 
-    public static final Map<String, Float> CUSTOM_SPEEDS = new HashMap<>();
-    public static final Map<String, Float> CUSTOM_DAMAGES = new HashMap<>();
-    public static final Set<String> CUSTOM_SWEEP_ITEMS = new HashSet<>();
+    public static final Map<String, Float> CUSTOM_SPEEDS = new ConcurrentHashMap<>();
+    public static final Map<String, Float> CUSTOM_DAMAGES = new ConcurrentHashMap<>();
+    public static final Set<String> CUSTOM_SWEEP_ITEMS = ConcurrentHashMap.newKeySet();
 
     private static final class ItemMetaKey {
 
@@ -86,8 +86,9 @@ public class WeaponRegistry {
 
         // 1. Check custom configured speeds
         String regName = getItemRegistryName(item);
-        if (regName != null && CUSTOM_SPEEDS.containsKey(regName)) {
-            return CUSTOM_SPEEDS.get(regName);
+        Float customSpeed = regName != null ? CUSTOM_SPEEDS.get(regName) : null;
+        if (customSpeed != null) {
+            return customSpeed;
         }
 
         // 2. Check cached speed
@@ -192,17 +193,21 @@ public class WeaponRegistry {
             || lowerName.contains("stiletto")) {
             return 3.0F;
         }
-        if (lowerName.contains("sword") || lowerName.contains("blade")
-            || lowerName.contains("katana")
-            || lowerName.contains("saber")) {
-            return 1.6F;
-        }
+        // Compound names go first: "greatsword" contains "sword" and "pickaxe" contains "axe".
         if (lowerName.contains("claymore") || lowerName.contains("greatsword")
             || lowerName.contains("warhammer")
             || lowerName.contains("mace")
             || lowerName.contains("club")
             || lowerName.contains("cleaver")) {
             return 0.7F;
+        }
+        if (lowerName.contains("sword") || lowerName.contains("blade")
+            || lowerName.contains("katana")
+            || lowerName.contains("saber")) {
+            return 1.6F;
+        }
+        if (lowerName.contains("pickaxe")) {
+            return 1.2F;
         }
         if (lowerName.contains("battleaxe") || lowerName.contains("halberd") || lowerName.contains("axe")) {
             return 0.9F;
@@ -215,9 +220,6 @@ public class WeaponRegistry {
         }
         if (lowerName.contains("scythe") || lowerName.contains("sickle")) {
             return 0.9F;
-        }
-        if (lowerName.contains("pickaxe")) {
-            return 1.2F;
         }
         if (lowerName.contains("shovel") || lowerName.contains("spade")) {
             return 1.0F;
@@ -462,8 +464,9 @@ public class WeaponRegistry {
         }
 
         String regName = getItemRegistryName(item);
-        if (regName != null && CUSTOM_DAMAGES.containsKey(regName)) {
-            return Math.max(0.0, (double) CUSTOM_DAMAGES.get(regName) - 1.0);
+        Float customDamage = regName != null ? CUSTOM_DAMAGES.get(regName) : null;
+        if (customDamage != null) {
+            return Math.max(0.0, (double) customDamage - 1.0);
         }
 
         ToolMaterial mat = getToolMaterial(item);

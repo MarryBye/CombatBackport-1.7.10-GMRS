@@ -19,6 +19,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.DamageSource;
 import net.minecraft.util.MathHelper;
+import net.minecraft.world.Explosion;
 import net.minecraftforge.event.entity.living.LivingAttackEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
@@ -67,6 +68,7 @@ public class CombatManager {
         AxisAlignedBB box = primaryTarget.boundingBox.expand(reach, 0.25D, reach);
         List<EntityLivingBase> list = player.worldObj.getEntitiesWithinAABB(EntityLivingBase.class, box);
 
+        float sweepScale = Config.enableDamageScaling ? MathHelper.clamp_float(charge, 0.0F, 1.0F) : 1.0F;
         float sweepDamage = 1.0F; // Standard vanilla Minecraft 1.9+ sweep attack base damage (1 point / 0.5 hearts)
         if (CombatBackport.sweepingEdgeEnchantment != null && weapon != null) {
             int sweepLevel = EnchantmentHelper
@@ -78,17 +80,23 @@ public class CombatManager {
                     baseDamage = (float) player.getEntityAttribute(SharedMonsterAttributes.attackDamage)
                         .getAttributeValue();
                 }
-                sweepDamage += ratio * baseDamage;
+                // 26.4 uses the base damage after the attack strength scaling of the main hit.
+                sweepDamage += ratio * getScaledDamage(baseDamage, charge);
             }
         }
         // 26.4 multiplies the whole sweep damage by the attack strength scale of the main hit.
-        sweepDamage *= MathHelper.clamp_float(charge, 0.0F, 1.0F);
+        sweepDamage *= sweepScale;
+        int fireAspect = EnchantmentHelper.getFireAspectModifier(player);
 
         boolean previousHandled = false;
         if (player instanceof ICombatPlayer) {
             ICombatPlayer combatPlayer = (ICombatPlayer) player;
             previousHandled = combatPlayer.isAttackScalingHandled();
             combatPlayer.setAttackScalingHandled(true);
+        }
+        boolean etFuturumSounds = EtFuturumCompat.areCombatSoundsEnabled();
+        if (etFuturumSounds) {
+            EtFuturumCompat.setCombatSounds(false);
         }
         try {
             for (EntityLivingBase living : list) {
@@ -110,8 +118,7 @@ public class CombatManager {
                 if (player.isOnSameTeam(living)) {
                     continue;
                 }
-                // Distance check from player (within 3.410 blocks max via target box; 26.4 uses distSq < 9 from
-                // attacker? keep vanilla primary box + distance limit)
+                // 26.4 limits the sweep to 3 blocks around the attacker.
                 if (player.getDistanceSqToEntity(living) >= 9.0D) {
                     continue;
                 }
@@ -125,9 +132,18 @@ public class CombatManager {
                         0.4F,
                         (double) MathHelper.sin(player.rotationYaw * (float) Math.PI / 180.0F),
                         (double) (-MathHelper.cos(player.rotationYaw * (float) Math.PI / 180.0F)));
+                    // 26.4 runs the post-attack enchantment effects (Fire Aspect, Bane of Arthropods, Thorns) here.
+                    if (fireAspect > 0) {
+                        living.setFire(fireAspect * 4);
+                    }
+                    EnchantmentHelper.func_151384_a(living, player);
+                    EnchantmentHelper.func_151385_b(player, living);
                 }
             }
         } finally {
+            if (etFuturumSounds) {
+                EtFuturumCompat.setCombatSounds(true);
+            }
             if (player instanceof ICombatPlayer) {
                 ((ICombatPlayer) player).setAttackScalingHandled(previousHandled);
             }
@@ -272,10 +288,13 @@ public class CombatManager {
             return false;
         }
 
-        // 26.4 shields block explosions. 1.7.10 only has a source entity for player-ignited explosions, so the
-        // direction of the source entity must not be used to decide whether an explosion is blocked.
+        // The source entity of a 1.7.10 explosion is the player who ignited it, so the direction comes from the
+        // explosion
+        // itself. Modded explosions that do not use the vanilla damage loop have no known position and stay blockable.
         if (source.isExplosion()) {
-            return true;
+            Explosion explosion = ExplosionTracker.getCurrent();
+            return explosion == null
+                || isInFront(player, explosion.explosionX - player.posX, explosion.explosionZ - player.posZ);
         }
 
         Entity attacker = source.getSourceOfDamage() != null ? source.getSourceOfDamage() : source.getEntity();
@@ -284,46 +303,55 @@ public class CombatManager {
             return false;
         }
 
-        // Project the look direction onto the XZ plane from yaw only, so looking up/down never breaks the 180 degree
-        // frontal blocking sector.
-        double yawRad = player.rotationYaw * Math.PI / 180.0D;
-        double lookX = -Math.sin(yawRad);
-        double lookZ = Math.cos(yawRad);
-
         double dx = attacker.posX - player.posX;
         double dz = attacker.posZ - player.posZ;
         double dist = Math.sqrt(dx * dx + dz * dz);
 
-        Entity projectile = source.isProjectile() && source.getSourceOfDamage() instanceof Entity
-            ? source.getSourceOfDamage()
-            : null;
-
-        double dirX = 0.0D;
-        double dirZ = 0.0D;
-        boolean usedVelocity = false;
+        Entity projectile = source.isProjectile() ? source.getSourceOfDamage() : null;
         if (projectile != null) {
             boolean passedCenter = (dx * projectile.motionX + dz * projectile.motionZ) > 0.0D;
             if (dist <= 0.25D || passedCenter) {
                 double vx = -projectile.motionX;
                 double vz = -projectile.motionZ;
-                double vLen = Math.sqrt(vx * vx + vz * vz);
-                if (vLen > 1.0E-6D) {
-                    dirX = vx / vLen;
-                    dirZ = vz / vLen;
-                    usedVelocity = true;
+                if (vx * vx + vz * vz > 1.0E-12D) {
+                    return isInFront(player, vx, vz);
                 }
             }
         }
-        if (!usedVelocity) {
-            if (dist > 0.0D) {
-                dirX = dx / dist;
-                dirZ = dz / dist;
-            } else {
-                return false;
+        return isInFront(player, dx, dz);
+    }
+
+    /**
+     * Checks the 180 degree frontal sector. The look direction comes from yaw only, so looking up or down never breaks
+     * blocking. As in 26.4, the edge of the sector and a source at the player's own position count as blocked.
+     */
+    private static boolean isInFront(EntityPlayer player, double dx, double dz) {
+        double yawRad = player.rotationYaw * Math.PI / 180.0D;
+        return -Math.sin(yawRad) * dx + Math.cos(yawRad) * dz >= -1.0E-6D;
+    }
+
+    /**
+     * Returns the damage that would reach the shield, or 0 when the hit is going to be ignored anyway. The attack event
+     * fires before the checks at the top of {@code EntityPlayer#attackEntityFrom}, while 26.4 blocks after them.
+     */
+    private static float getIncomingDamage(EntityPlayer player, DamageSource source, float amount) {
+        if (player.isEntityInvulnerable() || player.getHealth() <= 0.0F
+            || (player.capabilities.disableDamage && !source.canHarmInCreative())) {
+            return 0.0F;
+        }
+        if (source.isDifficultyScaled()) {
+            switch (player.worldObj.difficultySetting) {
+                case PEACEFUL:
+                    return 0.0F;
+                case EASY:
+                    return amount / 2.0F + 1.0F;
+                case HARD:
+                    return amount * 3.0F / 2.0F;
+                default:
+                    return amount;
             }
         }
-
-        return lookX * dirX + lookZ * dirZ > 0.0D;
+        return amount;
     }
 
     /**
@@ -370,7 +398,8 @@ public class CombatManager {
     }
 
     public static boolean consumeShieldBlocked(EntityPlayer attacker) {
-        if (attacker == null) {
+        // Entities compare by id, so in singleplayer the client player would match the server's entry.
+        if (attacker == null || attacker.worldObj.isRemote) {
             return false;
         }
         Long time = SHIELD_BLOCKED_ATTACKERS.remove(attacker);
@@ -394,11 +423,15 @@ public class CombatManager {
         if (shield == null || !canBlockDamage(player, event.source)) {
             return;
         }
+        float incoming = getIncomingDamage(player, event.source, event.ammount);
+        if (incoming <= 0.0F) {
+            return;
+        }
 
         boolean broke = false;
         // 26.4 shields take durability damage only from hits of 3 HP or more, using 1 + floor(damage).
-        if (event.ammount >= 3.0F) {
-            int shieldDmg = 1 + MathHelper.floor_float(event.ammount);
+        if (incoming >= 3.0F) {
+            int shieldDmg = 1 + MathHelper.floor_float(incoming);
             shield.damageItem(shieldDmg, player);
             if (shield.stackSize <= 0) {
                 broke = true;
@@ -434,7 +467,7 @@ public class CombatManager {
         // Do not touch hurtResistantTime/hurtTime here. 1.7.10 uses hurtResistantTime to blink the health bar, which
         // looks like fake damage even though the hit is fully blocked.
 
-        // 26.4 knocks back a melee attacker, but not the shooter of a blocked projectile and not explosion owners.
+        // A melee hit with an axe disables the shield. A fully blocked hit moves nobody in 26.4.
         Entity attacker = event.source.getEntity();
         if (!event.source.isProjectile() && !event.source.isExplosion() && attacker instanceof EntityLivingBase) {
             EntityLivingBase livingAttacker = (EntityLivingBase) attacker;
@@ -454,13 +487,6 @@ public class CombatManager {
                 if (disable && Config.shieldDisableDurationTicks > 0) {
                     disableShield(player, Config.shieldDisableDurationTicks);
                 }
-            }
-
-            // Knock back the attacker away from the shield (1.9+ mechanic), guarding against NaN at zero distance.
-            double dx = player.posX - livingAttacker.posX;
-            double dz = player.posZ - livingAttacker.posZ;
-            if (dx * dx + dz * dz > 1.0E-4D) {
-                livingAttacker.knockBack(player, 0.5F, dx, dz);
             }
         }
 
@@ -528,8 +554,10 @@ public class CombatManager {
                     && !event.source.isMagicDamage()
                     && !event.source.isExplosion()
                     && !event.source.isFireDamage()) {
+                    float charge = player instanceof ServerTickAccess
+                        ? ((ServerTickAccess) player).combatbackport$getFallbackCharge()
+                        : cp.getCooledAttackStrength(0.5F);
                     if (Config.enableDamageScaling) {
-                        float charge = cp.getCooledAttackStrength(0.5F);
                         event.ammount = getScaledDamage(event.ammount, charge);
                     }
                     // 26.4 resets the attack strength for every attack, even when damage scaling is disabled.

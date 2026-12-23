@@ -1,7 +1,7 @@
 attribute.name.generic.attackSpeed=Скорость атаки
 item.combatbackport.shield.name=Щит
 tooltip.combatbackport.shield_pattern=Украшен узором флага
-enchantment.combatbackport.sweeping=Разящий клинок
+enchantment.combatbackport.sweeping_edge=Разящий клинок
 enchantment.combatbackport.mending=Починка
 chat.combatbackport.enchant_id_conflict=§6[Combat Backport] §eВнимание: ID зачарования %s (§c%s§e) занят «§c%s§e»! Назначен свободный ID §a%s§e. Отредактируйте §fcombatbackport.cfg§e.
 chat.combatbackport.enchant_id_invalid=§6[Combat Backport] §eВнимание: Некорректный ID зачарования %s (§c%s§e)! Назначен свободный ID §a%s§e. Отредактируйте §fcombatbackport.cfg§e.

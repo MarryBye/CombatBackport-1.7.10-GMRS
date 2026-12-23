@@ -18,12 +18,16 @@ used and recorded in the relevant section.
   remains the base item speed source.
 - The attack charge is evaluated once per valid attack. The cooldown resets immediately before `attackEntityFrom`, not
   when the attack is cancelled, and the server synchronizes the resulting tick count to the owner's client. The
-  cooldown resets when the hotbar slot changes; the server handles every `C09PacketHeldItemChange`, closing the
-  one-tick `A -> B -> A` swap bypass. An optional `enableAirSwingCooldown` can also reset it on a miss; it is off by
-  default because 1.9/26.4 do not reset the cooldown on air swings.
+  cooldown resets when the hotbar slot changes or another item appears in the selected slot; the server handles every
+  `C09PacketHeldItemChange`, closing the one-tick `A -> B -> A` swap bypass. A swing at empty air resets it as well, as in
+  1.9/26.4; `enableAirSwingCooldown` turns that off.
+- Attack, shield, and hunger timers advance once per server tick. 1.7.10 updates a player once per movement packet, so
+  a client that sends extra packets cannot recharge or regenerate faster.
 - Speed and damage can be overridden per item in the config. The server sends its active combat, shield, Swing Through
   Grass, and custom item tables to connected clients as a runtime override that is restored when leaving the server.
-- Combat sounds are played from the server: crit, knockback, sweep, strong, weak, and no-damage hits. The sounds.json
+- Combat sounds are played from the server: crit, knockback, sweep, strong, weak, and no-damage hits. A sprint hit plays
+  the knockback and the strong sound, as in 26.4. While `combatSounds` of Et Futurum Requiem is on, that mod plays the
+  sounds of landed hits and only the sweep, no-damage, and shield sounds come from Combat Backport. The sounds.json
   paths use the `combatbackport:` domain prefix.
 
 ## Shields
@@ -37,7 +41,8 @@ used and recorded in the relevant section.
   A broken shield is removed from the acting hand, main hand or Backhand offhand, with a single break sound.
 - Bypassing sources follow the 26.4 `minecraft:bypasses_shield` tag as far as 1.7.10 can express it: unblockable
   sources (fall, drowning, starvation, magic, wither, void, fire ticks, suffocation), fire/lava, cactus, falling
-  anvils/blocks. Explosions are fully blockable.
+  anvils/blocks. Explosions are blocked only from the front, using the position of the
+  explosion; modded explosions without a known position are always blockable.
 - Blocked arrows rebound once through the vanilla arrow logic and never ignite the player; burning arrows only apply
   fire after a successful hit.
 - An axe disables the shield for the configured duration (100 ticks, 5 s, by default). By default, as in 26.4, an axe
@@ -52,6 +57,8 @@ used and recorded in the relevant section.
 - 336 durability, as in 26.4. (1.9.4 used 337.)
 - The legacy 1.7.10 sword-block 50% damage reduction is suppressed for shields, so hits that bypass the shield
   (for example from behind) deal full damage.
+- A fully blocked hit does not move the attacker or the defender, as in 26.4. Hits ignored by creative mode or Peaceful
+  difficulty do not wear the shield, and its durability uses the damage after difficulty scaling.
 - A successful block plays only the shield block sound. Java Edition has no separate shield-model impact animation and
   does not apply a hurt flash/sound for a blocked hit (26.4 behaviour).
 - A translucent cooldown overlay is drawn over shield slots in the hotbar and over the Backhand offhand slot.
@@ -67,11 +74,12 @@ used and recorded in the relevant section.
 - **Sweeping Edge I-III:** sweep damage bonus is 50%, 67%, or 75% of the weapon's base damage, as in 1.11.1+. The ID is
   configurable and checked for collisions, with a chat message on conflict. TiC attacks pass their actual base damage
   into the sweep calculation.
-- **Mending:** treasure enchantment from dungeon and structure chests, fishing treasure, and a chance-based librarian
-  trade that costs emeralds plus a book and appears at most once, repairing equipped damaged items, including the
+- **Mending:** treasure enchantment from dungeon and structure chests and fishing treasure, repairing equipped damaged items, including the
   Backhand offhand, with experience orbs (2 durability per 1 XP). A large orb or experience amount continues repairing
   the next damaged Mending item after one item is full. Mending is incompatible with Infinity and has ID conflict
   protection.
+  When Et Futurum Requiem has its own Mending enabled, only that one exists and it does all repairs. Librarian trades are
+  left to Villager Trades Backport.
 - **Protection:** linear EPF without RNG, applied once in `EnchantmentHelper.getEnchantmentModifierDamage` and capped
   at 20 EPF. Protection gives 1 EPF per level, Fire/Blast/Projectile Protection 2, Feather Falling 3. A full
   Protection IV set gives 16 EPF (64% reduction); Feather Falling IV plus three Protection IV pieces reaches the 20
@@ -84,18 +92,21 @@ used and recorded in the relevant section.
   1.9.4 rule (`spent / 4`).
 - Normal regeneration: 1 HP every 80 ticks while hunger is at least 18, adding 6 exhaustion. Setting
   `normalRegenExhaustion` to 4.0 reproduces 1.9.4.
-- Peaceful regeneration follows 26.4 `ServerPlayer.tickRegeneration`: every 20 ticks it restores 1 HP while hurt when
-  natural regeneration is enabled and adds 1 saturation up to 20, and every 10 ticks it restores 1 hunger while food
-  is below 20. Disabling `enableModernHungerRegen` restores the 1.7.10 240-tick heal and the original regeneration
+- Peaceful regeneration follows 26.4 `ServerPlayer.tickRegeneration`: every 20 ticks it restores 1 HP while hurt and adds
+  1 saturation up to 20, and every 10 ticks it restores 1 hunger while food is below 20. The `naturalRegeneration`
+  gamerule turns all of it off. Disabling `enableModernHungerRegen` restores the 1.7.10 240-tick heal and the original regeneration
   rules.
 - The health HUD follows 26.4 `Hud` when `enableModernHealthHud` is on: hearts blink white on damage and healing, the
   regeneration effect moves one heart up by two pixels using a `ceil(maxHealth + 5)` cycle, and low-health wobble
-  accounts for absorption hearts. The renderer runs at low priority, preserves GL state, publishes the matching Post
-  event, and can be turned off in MBUI so other health HUD mods can replace it.
+  accounts for absorption hearts. Absorption is drawn as withered hearts while withered. The initial health sync on
+  login and respawn does not blink. The renderer runs at low priority, preserves GL state, publishes the matching Post
+  event, and can be turned off in MBUI so other health HUD mods can replace it. With Tinkers' Construct it draws up to 20
+  maximum health; above that the coloured heart bar of Tinkers' Construct is used.
 - As in 26.4, exhaustion is processed once per tick when it exceeds 4.0, and the shared regeneration timer is not reset
   when the mode changes.
 - **Modern hunger exhaustion:** enabled by default, uses the 26.4 constants for attacks (`0.1`), jumps (`0.05`, sprint
-  jump `0.2`), swimming/diving (`0.01`), walking (`0.0`), damage (`0.1`) and mining (`0.005`). Disabling it restores
+  jump `0.2`), swimming/diving (`0.01`), walking (`0.0`), damage (`0.1`) and mining (`0.005`, including ice).
+  Tinkers' Construct attacks use the same value. Disabling it restores
   the exact 1.7.10 values.
 
 ## Combat rebalance
@@ -132,8 +143,8 @@ used and recorded in the relevant section.
 - Deals splash damage (1.0 damage, half a heart, plus Sweeping Edge multiplied by the weapon's base damage) to enemies
   within 1.0 block of the main target, scaled by attack charge.
 - Damage is applied before knockback and knockback is applied only if the hit lands; creative players, teammates, the
-  player's tamed pets, and targets beyond 3 blocks are excluded. Fire Aspect is not applied to secondary targets, as in
-  26.4.
+  player's tamed pets, and targets beyond 3 blocks are excluded. Fire Aspect, Bane of Arthropods, and Thorns also apply to
+  secondary targets, as in 26.4.
 - Uses the vanilla eight-frame sweep effect, rendered as a camera-facing billboard, and the `player.attack.sweep`
   sound. A short horizontal first-person blade sweep is shown for the attacker's own sweep.
 - Tinkers' Construct weapons use their actual tool damage for Sweeping Edge, and the post-attack cooldown handling does
@@ -179,8 +190,10 @@ used and recorded in the relevant section.
 | UniMixins | required | mixin loader for the combat hooks |
 | MBUI | required | MBUI configuration screen and Forge GUI factory |
 | Backhand | optional | offhand shield, two-handed combat, offhand and third-person blocking sync |
-| Et Futurum Requiem | soft | duplicate Mending removal, netherite balancing and tools |
+| Et Futurum Requiem | soft | its Mending and hit sounds replace ours while enabled there, netherite balancing and tools, banners on shields |
 | Not Enough Items | soft | banner-on-shield recipe |
+| Villager Trades Backport | supported | sells Mending and Sweeping Edge books, its banners decorate shields |
+| Oceans And Caves | supported | trident attack speed 1.1 without sweep |
 | VillageNames | compatible | no generation or GUI conflicts |
 | Tinkers' Construct | supported | attack speed, damage, sweep and Cleaver fatigue suppression |
 
@@ -202,7 +215,7 @@ category.
 | `enableSweepAttack` | `combat` | `true` | sword sweep attack |
 | `enableDamageScaling` | `combat` | `true` | damage by charge |
 | `enableKnockbackScaling` | `combat` | `true` | suppress sprint knockback on partial charge |
-| `enableAirSwingCooldown` | `combat` | `false` | reset cooldown on an air swing (not vanilla) |
+| `enableAirSwingCooldown` | `combat` | `true` | reset cooldown on an air swing |
 | `enableItemSwitchCooldown` | `combat` | `true` | reset cooldown on hotbar switch |
 | `enableWeaponDamageRebalance` | `combat` | `true` | 1.9+ weapon and tool damage |
 | `enableModernArmorSystem` | `combat` | `true` | 1.9+ armor formula with toughness |

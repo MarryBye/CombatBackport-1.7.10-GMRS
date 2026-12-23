@@ -7,6 +7,7 @@ import net.minecraft.entity.ai.attributes.IAttributeInstance;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.InventoryPlayer;
 import net.minecraft.item.EnumAction;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemArmor;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.ItemSword;
@@ -32,13 +33,19 @@ import com.marrybye.combatbackport.api.ICombatPlayer;
 import com.marrybye.combatbackport.combat.CombatManager;
 import com.marrybye.combatbackport.combat.ItemUseAccess;
 import com.marrybye.combatbackport.combat.MovementAccess;
+import com.marrybye.combatbackport.combat.ServerTickAccess;
 import com.marrybye.combatbackport.combat.WeaponRegistry;
 import com.marrybye.combatbackport.combat.item.ItemShield;
+import com.marrybye.combatbackport.compat.EtFuturumCompat;
 import com.marrybye.combatbackport.compat.TwoHandedCompat;
 
 @Mixin(EntityPlayer.class)
 public abstract class MixinEntityPlayer extends EntityLivingBase
-    implements ICombatPlayer, ItemUseAccess, MovementAccess {
+    implements ICombatPlayer, ItemUseAccess, MovementAccess, ServerTickAccess {
+
+    /** Hunger updates that may be processed at once after a network delay (one second). */
+    @Unique
+    private static final int FOOD_TICK_RESERVE = 20;
 
     @Shadow
     public InventoryPlayer inventory;
@@ -59,7 +66,19 @@ public abstract class MixinEntityPlayer extends EntityLivingBase
     private int combatbackport$lastSelectedSlot = -1;
 
     @Unique
+    private Item combatbackport$lastMainHandItem = null;
+
+    @Unique
     private int combatbackport$shieldCooldown = 0;
+
+    @Unique
+    private int combatbackport$shieldRaisedTicks = 0;
+
+    @Unique
+    private int combatbackport$foodTickBudget = FOOD_TICK_RESERVE;
+
+    @Unique
+    private float combatbackport$fallbackCharge = -1.0F;
 
     @Unique
     private boolean combatbackport$attackScalingHandled = false;
@@ -94,24 +113,59 @@ public abstract class MixinEntityPlayer extends EntityLivingBase
         if (this.inventory == null) {
             return;
         }
-        if (this.combatbackport$lastSelectedSlot == -1) {
-            this.combatbackport$lastSelectedSlot = this.inventory.currentItem;
-            return;
+        int slot = this.inventory.currentItem;
+        ItemStack held = this.inventory.getCurrentItem();
+        Item item = held != null ? held.getItem() : null;
+        boolean initialized = this.combatbackport$lastSelectedSlot != -1;
+        // 26.4 compares the held item itself, so swapping a weapon into the selected slot also restarts the cooldown.
+        boolean changed = this.combatbackport$lastSelectedSlot != slot || this.combatbackport$lastMainHandItem != item;
+        this.combatbackport$lastSelectedSlot = slot;
+        this.combatbackport$lastMainHandItem = item;
+        if (initialized && changed && Config.enableItemSwitchCooldown) {
+            this.combatbackport$ticksSinceLastSwing = 0;
+            CombatManager.syncCooldownToClient((EntityPlayer) (Entity) this);
         }
-        if (Config.enableItemSwitchCooldown) {
-            if (this.combatbackport$lastSelectedSlot != this.inventory.currentItem) {
-                this.combatbackport$lastSelectedSlot = this.inventory.currentItem;
-                this.combatbackport$ticksSinceLastSwing = 0;
-                CombatManager.syncCooldownToClient((EntityPlayer) (Entity) this);
-            }
+    }
+
+    @Unique
+    private void combatbackport$advanceCooldowns() {
+        this.combatbackport$ticksSinceLastSwing++;
+        if (this.combatbackport$shieldCooldown > 0) {
+            this.combatbackport$shieldCooldown--;
         }
+    }
+
+    @Override
+    public void combatbackport$serverTick() {
+        combatbackport$advanceCooldowns();
+        boolean raised = this.itemInUse != null && this.itemInUse.getItem() instanceof ItemShield;
+        this.combatbackport$shieldRaisedTicks = raised ? this.combatbackport$shieldRaisedTicks + 1 : 0;
+        this.combatbackport$foodTickBudget = Math.min(this.combatbackport$foodTickBudget + 1, FOOD_TICK_RESERVE);
+        this.combatbackport$fallbackCharge = -1.0F;
+    }
+
+    @Override
+    public boolean combatbackport$consumeFoodTick() {
+        if (this.combatbackport$foodTickBudget <= 0) {
+            return false;
+        }
+        this.combatbackport$foodTickBudget--;
+        return true;
+    }
+
+    @Override
+    public float combatbackport$getFallbackCharge() {
+        if (this.combatbackport$fallbackCharge < 0.0F) {
+            this.combatbackport$fallbackCharge = this.getCooledAttackStrength(0.5F);
+        }
+        return this.combatbackport$fallbackCharge;
     }
 
     @Inject(method = "onUpdate", at = @At("HEAD"))
     private void combatbackport$onPlayerUpdate(CallbackInfo ci) {
-        this.combatbackport$ticksSinceLastSwing++;
-        if (this.combatbackport$shieldCooldown > 0) {
-            this.combatbackport$shieldCooldown--;
+        // The server runs onUpdate once per movement packet; its timers advance in combatbackport$serverTick instead.
+        if (this.worldObj.isRemote) {
+            combatbackport$advanceCooldowns();
         }
         if (!this.combatbackport$hasLastTickPos) {
             this.combatbackport$lastTickX = this.posX;
@@ -362,16 +416,20 @@ public abstract class MixinEntityPlayer extends EntityLivingBase
 
             boolean success = original.call(target, source, amount);
             if (success) {
-                if (knockbackAttack) {
-                    combatbackport$playAttackSound("combatbackport:entity.player.attack.knockback", 1.0F, 1.0F);
-                } else if (isCritical) {
-                    combatbackport$playAttackSound("combatbackport:entity.player.attack.crit", 1.0F, 1.0F);
-                } else if (!canSweep) {
-                    combatbackport$playAttackSound(
-                        isFullyCharged ? "combatbackport:entity.player.attack.strong"
-                            : "combatbackport:entity.player.attack.weak",
-                        1.0F,
-                        1.0F);
+                if (!EtFuturumCompat.playsHitSound(target)) {
+                    // 26.4 plays the knockback sound in addition to the strong hit sound.
+                    if (knockbackAttack) {
+                        combatbackport$playAttackSound("combatbackport:entity.player.attack.knockback", 1.0F, 1.0F);
+                    }
+                    if (isCritical) {
+                        combatbackport$playAttackSound("combatbackport:entity.player.attack.crit", 1.0F, 1.0F);
+                    } else if (!canSweep) {
+                        combatbackport$playAttackSound(
+                            isFullyCharged ? "combatbackport:entity.player.attack.strong"
+                                : "combatbackport:entity.player.attack.weak",
+                            1.0F,
+                            1.0F);
+                    }
                 }
                 if (canSweep) {
                     CombatManager.performSweepAttack((EntityPlayer) (Entity) this, target, stack, charge, baseDamage);
@@ -381,7 +439,9 @@ public abstract class MixinEntityPlayer extends EntityLivingBase
             }
             return success;
         } finally {
-            this.combatbackport$attackScalingHandled = false;
+            // Extra damage dealt by the weapon's hitEntity belongs to this attack, so it must not be scaled again by
+            // the freshly reset cooldown. The flag is cleared when the attack method returns.
+            this.combatbackport$attackScalingHandled = true;
         }
     }
 
@@ -491,7 +551,8 @@ public abstract class MixinEntityPlayer extends EntityLivingBase
         if (inUse == null || !(inUse.getItem() instanceof ItemShield)) {
             return 0;
         }
-        return inUse.getMaxItemUseDuration() - this.itemInUseCount;
+        int useTicks = inUse.getMaxItemUseDuration() - this.itemInUseCount;
+        return this.worldObj.isRemote ? useTicks : Math.min(useTicks, this.combatbackport$shieldRaisedTicks);
     }
 
     @Override
@@ -517,6 +578,9 @@ public abstract class MixinEntityPlayer extends EntityLivingBase
 
     @Inject(method = "setItemInUse", at = @At("HEAD"), cancellable = true)
     private void combatbackport$preventSwordBlockInUse(ItemStack stack, int duration, CallbackInfo ci) {
+        if (stack != this.itemInUse) {
+            this.combatbackport$shieldRaisedTicks = 0;
+        }
         // 1.9+ removed vanilla sword blocking. Only cancel actual blocking; modded sword right-click abilities stay
         // intact.
         if (!Config.disableSwordBlocking || stack == null || !(stack.getItem() instanceof ItemSword)) {
@@ -561,6 +625,13 @@ public abstract class MixinEntityPlayer extends EntityLivingBase
         float remainingDamage = (float) damage;
         if (specialInventory != null) {
             remainingDamage = original.call(entity, specialInventory, source, damage);
+            // Forge clears a broken piece only in the array it was given.
+            for (int i = 0; i < inventory.length; i++) {
+                if (inventory[i] != null && inventory[i].getItem() instanceof ISpecialArmor
+                    && inventory[i].stackSize <= 0) {
+                    inventory[i] = null;
+                }
+            }
         }
         if (remainingDamage <= 0.0F) {
             return 0.0F;

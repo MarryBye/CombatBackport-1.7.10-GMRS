@@ -4,6 +4,7 @@ import java.util.Random;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Gui;
+import net.minecraft.client.gui.GuiIngame;
 import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.entity.SharedMonsterAttributes;
@@ -19,7 +20,9 @@ import net.minecraftforge.common.MinecraftForge;
 import org.lwjgl.opengl.GL11;
 
 import com.marrybye.combatbackport.Config;
+import com.marrybye.combatbackport.mixins.AccessorGuiIngame;
 
+import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.common.eventhandler.EventPriority;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.relauncher.Side;
@@ -36,11 +39,8 @@ public class HealthHudRenderer {
 
     public static final HealthHudRenderer INSTANCE = new HealthHudRenderer();
 
-    private final Random rand = new Random();
-
     private EntityPlayer trackedPlayer;
     private World trackedWorld;
-    private int lastTick = Integer.MIN_VALUE;
     private int lastHealth;
     private int displayHealth;
     private long lastHealthTime;
@@ -49,11 +49,24 @@ public class HealthHudRenderer {
     public void reset() {
         this.trackedPlayer = null;
         this.trackedWorld = null;
-        this.lastTick = Integer.MIN_VALUE;
         this.lastHealth = 0;
         this.displayHealth = 0;
         this.lastHealthTime = 0L;
         this.healthBlinkTime = 0L;
+    }
+
+    /**
+     * Tinkers' Construct always replaces the health bar, although its own bar only differs above 20 health, where it
+     * stacks coloured hearts. Up to 20 health this renderer goes first.
+     */
+    @SubscribeEvent(priority = EventPriority.HIGH)
+    public void onRenderHealthBeforeTinkers(RenderGameOverlayEvent.Pre event) {
+        EntityPlayer player = Minecraft.getMinecraft().thePlayer;
+        if (event.type == RenderGameOverlayEvent.ElementType.HEALTH && player != null
+            && player.getMaxHealth() <= 20.0F
+            && Loader.isModLoaded("TConstruct")) {
+            this.onRenderHealth(event);
+        }
     }
 
     @SubscribeEvent(priority = EventPriority.LOW)
@@ -63,12 +76,12 @@ public class HealthHudRenderer {
         }
 
         Minecraft mc = Minecraft.getMinecraft();
-        if (mc == null || mc.thePlayer == null || mc.theWorld == null) {
+        if (mc == null || mc.thePlayer == null || mc.theWorld == null || mc.ingameGUI == null) {
             return;
         }
 
-        int tickCount = mc.ingameGUI != null ? mc.ingameGUI.getUpdateCounter() : 0;
-        this.updateHealthTracker(mc.thePlayer, tickCount);
+        int tickCount = mc.ingameGUI.getUpdateCounter();
+        this.resetForNewPlayer(mc.thePlayer);
         this.renderHearts(mc, mc.thePlayer, event.resolution, tickCount);
         event.setCanceled(true);
         // GuiIngameForge returns right after the canceled Pre event, so publish the matching Post event here.
@@ -76,30 +89,36 @@ public class HealthHudRenderer {
             .post(new RenderGameOverlayEvent.Post(event, RenderGameOverlayEvent.ElementType.HEALTH));
     }
 
-    private void updateHealthTracker(EntityPlayer player, int tickCount) {
+    private boolean resetForNewPlayer(EntityPlayer player) {
+        if (player == this.trackedPlayer && player.worldObj == this.trackedWorld) {
+            return false;
+        }
+        this.trackedPlayer = player;
+        this.trackedWorld = player.worldObj;
+        this.lastHealth = MathHelper.ceiling_float_int(player.getHealth());
+        this.displayHealth = this.lastHealth;
+        this.lastHealthTime = Minecraft.getSystemTime();
+        this.healthBlinkTime = 0L;
+        return true;
+    }
+
+    /**
+     * Port of {@code Hud.tickPlayerHealth()} from Minecraft 26.4. Runs every client tick, even while the hearts are
+     * hidden, so old changes do not blink when the HUD is shown again. The damage cooldown check keeps the initial
+     * health sync on login and respawn from looking like damage; the client sets that cooldown for healing as well.
+     */
+    public void tick(EntityPlayer player) {
+        GuiIngame gui = Minecraft.getMinecraft().ingameGUI;
+        if (player == null || gui == null || this.resetForNewPlayer(player)) {
+            return;
+        }
+        int tickCount = gui.getUpdateCounter();
         long now = Minecraft.getSystemTime();
-        if (player != this.trackedPlayer || player.worldObj != this.trackedWorld) {
-            this.trackedPlayer = player;
-            this.trackedWorld = player.worldObj;
-            this.lastTick = tickCount;
-            this.lastHealth = MathHelper.ceiling_float_int(player.getHealth());
-            this.displayHealth = this.lastHealth;
-            this.lastHealthTime = now;
-            this.healthBlinkTime = 0L;
-            return;
-        }
-
-        if (tickCount == this.lastTick) {
-            return;
-        }
-        this.lastTick = tickCount;
-
-        // Port of Hud.tickPlayerHealth() from Minecraft 26.4.
         int currentHealth = MathHelper.ceiling_float_int(player.getHealth());
-        if (currentHealth < this.lastHealth) {
+        if (currentHealth < this.lastHealth && player.hurtResistantTime > 0) {
             this.lastHealthTime = now;
             this.healthBlinkTime = (long) tickCount + 20L;
-        } else if (currentHealth > this.lastHealth) {
+        } else if (currentHealth > this.lastHealth && player.hurtResistantTime > 0) {
             this.lastHealthTime = now;
             this.healthBlinkTime = (long) tickCount + 10L;
         }
@@ -122,7 +141,7 @@ public class HealthHudRenderer {
 
         IAttributeInstance maxHealthAttribute = player.getEntityAttribute(SharedMonsterAttributes.maxHealth);
         float maxHealth = maxHealthAttribute != null ? (float) maxHealthAttribute.getAttributeValue() : 20.0F;
-        maxHealth = Math.max(maxHealth, (float) currentHealth);
+        maxHealth = Math.max(maxHealth, (float) Math.max(oldHealth, currentHealth));
 
         int absorption = MathHelper.ceiling_float_int(player.getAbsorptionAmount());
         int healthRows = MathHelper.ceiling_float_int((maxHealth + (float) absorption) / 2.0F / 10.0F);
@@ -139,7 +158,9 @@ public class HealthHudRenderer {
         int absorptionContainerCount = MathHelper.ceiling_float_int((float) absorption / 2.0F);
         int maxHealthHalves = healthContainerCount * 2;
 
-        this.rand.setSeed((long) tickCount * 312871L);
+        // The food bar draws its jitter from the same generator, which vanilla reseeds here on every frame.
+        Random rand = ((AccessorGuiIngame) mc.ingameGUI).combatbackport$getRand();
+        rand.setSeed((long) (tickCount * 312871));
 
         int regenOffset = -1;
         if (player.isPotionActive(Potion.regeneration)) {
@@ -149,10 +170,12 @@ public class HealthHudRenderer {
         int textureTop = 9 * (mc.theWorld.getWorldInfo()
             .isHardcoreModeEnabled() ? 5 : 0);
         int margin = 16;
+        boolean withered = false;
         if (player.isPotionActive(Potion.poison)) {
             margin += 36;
         } else if (player.isPotionActive(Potion.wither)) {
             margin += 72;
+            withered = true;
         }
 
         GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_CURRENT_BIT);
@@ -169,7 +192,7 @@ public class HealthHudRenderer {
                 int y = top - row * rowHeight;
 
                 if (currentHealth + absorption <= 4) {
-                    y += this.rand.nextInt(2);
+                    y += rand.nextInt(2);
                 }
                 if (container < healthContainerCount && container == regenOffset) {
                     y -= 2;
@@ -182,8 +205,10 @@ public class HealthHudRenderer {
                     int absorptionHalves = halves - maxHealthHalves;
                     if (absorptionHalves < absorption) {
                         boolean halfHeart = absorptionHalves + 1 == absorption;
-                        // 1.7.10 stores absorption hearts at fixed columns 160/169, independent of poison/wither.
-                        this.drawIcon(x, y, halfHeart ? 169 : 160, textureTop);
+                        // 26.4 draws absorption as withered hearts while withered; otherwise 1.7.10 stores the
+                        // absorption hearts at fixed columns 160/169, independent of poison.
+                        int full = withered ? margin + 36 : 160;
+                        this.drawIcon(x, y, halfHeart ? full + 9 : full, textureTop);
                     }
                 }
 

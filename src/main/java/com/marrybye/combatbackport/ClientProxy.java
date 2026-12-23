@@ -2,13 +2,13 @@ package com.marrybye.combatbackport;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.item.ItemStack;
-import net.minecraft.server.MinecraftServer;
 import net.minecraftforge.client.MinecraftForgeClient;
 import net.minecraftforge.common.MinecraftForge;
 
 import com.marrybye.combatbackport.api.ICombatPlayer;
 import com.marrybye.combatbackport.client.AttackIndicatorRenderer;
 import com.marrybye.combatbackport.client.CombatConfigProvider;
+import com.marrybye.combatbackport.client.HealthHudRenderer;
 import com.marrybye.combatbackport.client.TooltipHandler;
 import com.marrybye.combatbackport.client.particle.EntitySweepFX;
 import com.marrybye.combatbackport.client.renderer.ShieldItemRenderer;
@@ -51,7 +51,7 @@ public class ClientProxy extends CommonProxy {
         MinecraftForge.EVENT_BUS.register(TooltipHandler.INSTANCE);
         MinecraftForge.EVENT_BUS.register(com.marrybye.combatbackport.client.ClientShieldRenderHandler.INSTANCE);
         MinecraftForge.EVENT_BUS.register(com.marrybye.combatbackport.client.ShieldCooldownOverlay.INSTANCE);
-        MinecraftForge.EVENT_BUS.register(com.marrybye.combatbackport.client.HealthHudRenderer.INSTANCE);
+        MinecraftForge.EVENT_BUS.register(HealthHudRenderer.INSTANCE);
         MbUiRegistry.register(new CombatConfigProvider());
     }
 
@@ -65,7 +65,12 @@ public class ClientProxy extends CommonProxy {
 
     @Override
     public void handleSyncConfig(com.marrybye.combatbackport.network.PacketSyncConfig message) {
-        Config.applyServerSync(message);
+        // The host shares its Config fields with the integrated server. An override would keep changes made in the
+        // configuration screen out of the file and discard them when the world is closed.
+        if (!Minecraft.getMinecraft()
+            .isIntegratedServerRunning()) {
+            Config.applyServerSync(message);
+        }
     }
 
     @Override
@@ -114,7 +119,8 @@ public class ClientProxy extends CommonProxy {
         if (mc.theWorld != null) {
             com.marrybye.combatbackport.client.ClientShieldTracker.prune(mc.theWorld);
         }
-        if (MinecraftServer.getServer() == null && !conflictRecords.isEmpty() && !clientNotified) {
+        HealthHudRenderer.INSTANCE.tick(mc.thePlayer);
+        if (!mc.isIntegratedServerRunning() && !conflictRecords.isEmpty() && !clientNotified) {
             clientTickCount++;
             if (clientTickCount >= 20) {
                 clientNotified = true;
@@ -134,7 +140,7 @@ public class ClientProxy extends CommonProxy {
         clientNotified = false;
         sweepAnimationStartTime = 0L;
         com.marrybye.combatbackport.client.ClientShieldTracker.clear();
-        com.marrybye.combatbackport.client.HealthHudRenderer.INSTANCE.reset();
+        HealthHudRenderer.INSTANCE.reset();
         Config.restoreLocalConfigAfterDisconnect();
     }
 }

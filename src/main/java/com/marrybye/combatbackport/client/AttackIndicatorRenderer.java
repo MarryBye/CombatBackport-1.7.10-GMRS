@@ -102,8 +102,10 @@ public class AttackIndicatorRenderer {
         GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_CURRENT_BIT);
         GL11.glPushMatrix();
         try {
+            // Same inverted blending as the crosshair itself; transparent texels are removed by the alpha test.
             GL11.glEnable(GL11.GL_BLEND);
-            OpenGlHelper.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, 1, 0);
+            GL11.glEnable(GL11.GL_ALPHA_TEST);
+            OpenGlHelper.glBlendFunc(GL11.GL_ONE_MINUS_DST_COLOR, GL11.GL_ONE_MINUS_SRC_COLOR, 1, 0);
             GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
 
             int centerX = screenWidth / 2;
