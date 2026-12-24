@@ -36,6 +36,7 @@ import com.marrybye.combatbackport.combat.MovementAccess;
 import com.marrybye.combatbackport.combat.ServerTickAccess;
 import com.marrybye.combatbackport.combat.WeaponRegistry;
 import com.marrybye.combatbackport.combat.item.ItemShield;
+import com.marrybye.combatbackport.compat.BackhandCompat;
 import com.marrybye.combatbackport.compat.EtFuturumCompat;
 import com.marrybye.combatbackport.compat.TwoHandedCompat;
 
@@ -114,6 +115,9 @@ public abstract class MixinEntityPlayer extends EntityLivingBase
             return;
         }
         int slot = this.inventory.currentItem;
+        if (slot == BackhandCompat.getOffhandSlot((EntityPlayer) (Entity) this)) {
+            return;
+        }
         ItemStack held = this.inventory.getCurrentItem();
         Item item = held != null ? held.getItem() : null;
         boolean initialized = this.combatbackport$lastSelectedSlot != -1;

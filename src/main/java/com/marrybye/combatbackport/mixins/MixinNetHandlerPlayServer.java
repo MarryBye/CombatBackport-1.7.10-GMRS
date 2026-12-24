@@ -19,6 +19,7 @@ import com.marrybye.combatbackport.api.ICombatPlayer;
 import com.marrybye.combatbackport.combat.CombatManager;
 import com.marrybye.combatbackport.combat.MovementAccess;
 import com.marrybye.combatbackport.combat.SwingThroughGrassHelper;
+import com.marrybye.combatbackport.compat.BackhandCompat;
 
 @Mixin(NetHandlerPlayServer.class)
 public abstract class MixinNetHandlerPlayServer {
@@ -31,7 +32,8 @@ public abstract class MixinNetHandlerPlayServer {
 
     @Inject(method = "processHeldItemChange", at = @At("HEAD"))
     private void combatbackport$beforeHeldItemChange(C09PacketHeldItemChange packet, CallbackInfo ci) {
-        if (this.playerEntity != null && this.playerEntity.inventory != null) {
+        if (this.playerEntity != null && this.playerEntity.inventory != null
+            && this.playerEntity.inventory.currentItem != BackhandCompat.getOffhandSlot(this.playerEntity)) {
             this.combatbackport$slotBeforeChange = this.playerEntity.inventory.currentItem;
         }
     }
@@ -42,6 +44,10 @@ public abstract class MixinNetHandlerPlayServer {
             return;
         }
         int currentSlot = this.playerEntity.inventory.currentItem;
+        if (currentSlot == BackhandCompat.getOffhandSlot(this.playerEntity)) {
+            // Backhand selects the offhand slot for a moment on every right click; the main hand keeps its item.
+            return;
+        }
         if (currentSlot != this.combatbackport$slotBeforeChange && Config.enableItemSwitchCooldown
             && this.playerEntity instanceof ICombatPlayer) {
             ((ICombatPlayer) this.playerEntity).resetAttackCooldown();
