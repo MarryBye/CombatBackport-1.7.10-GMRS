@@ -50,7 +50,6 @@ public class ClientProxy extends CommonProxy {
         super.preInit(event);
         MinecraftForge.EVENT_BUS.register(AttackIndicatorRenderer.INSTANCE);
         MinecraftForge.EVENT_BUS.register(TooltipHandler.INSTANCE);
-        MinecraftForge.EVENT_BUS.register(com.marrybye.combatbackport.client.ClientShieldRenderHandler.INSTANCE);
         MinecraftForge.EVENT_BUS.register(com.marrybye.combatbackport.client.ShieldCooldownOverlay.INSTANCE);
         MinecraftForge.EVENT_BUS.register(HealthHudRenderer.INSTANCE);
         MbUiRegistry.register(new CombatConfigProvider());

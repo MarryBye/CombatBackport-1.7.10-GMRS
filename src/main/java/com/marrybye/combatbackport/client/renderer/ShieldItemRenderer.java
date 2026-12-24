@@ -8,10 +8,11 @@ import java.util.Map;
 import java.util.Set;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.entity.EntityOtherPlayerMP;
 import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.client.renderer.RenderHelper;
-import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.client.renderer.entity.Render;
+import net.minecraft.client.renderer.entity.RenderManager;
+import net.minecraft.client.renderer.entity.RenderPlayer;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
@@ -22,12 +23,8 @@ import net.minecraftforge.client.IItemRenderer;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 
-import com.marrybye.combatbackport.Config;
-import com.marrybye.combatbackport.api.ICombatPlayer;
-import com.marrybye.combatbackport.client.ClientShieldTracker;
+import com.marrybye.combatbackport.client.ClientShieldRenderHandler;
 import com.marrybye.combatbackport.client.model.ModelShield;
-import com.marrybye.combatbackport.combat.ItemUseAccess;
-import com.marrybye.combatbackport.combat.item.ItemShield;
 import com.marrybye.combatbackport.compat.BackhandCompat;
 import com.marrybye.combatbackport.compat.TwoHandedCompat;
 
@@ -338,36 +335,103 @@ public class ShieldItemRenderer implements IItemRenderer {
         return current;
     }
 
-    private static boolean isRemotePlayer(EntityPlayer player) {
-        return player instanceof EntityOtherPlayerMP;
+    /** The tuck progress of the offhand shield: 1 when a two-handed or ranged weapon hides it. */
+    private float advanceTuck(EntityPlayer player) {
+        boolean tucked = TwoHandedCompat.shouldTuckAwayShield(player, TwoHandedCompat.getMainHandItem(player));
+        return advanceProgress(this.tuckProgressByKey, player.getEntityId(), tucked, 0.2F);
     }
 
-    private static boolean isActivelyBlocking(EntityPlayer player, ItemStack item, boolean isOffhand) {
-        if (player == null || !Config.enableShield) {
-            return false;
+    /**
+     * Applies a display transform of the 26.4 shield models and the axis flip of its special renderer. The left hand
+     * mirrors the horizontal translation and the Y and Z rotations, as in 26.4 {@code ItemTransform.apply}.
+     */
+    private static void applyDisplay(boolean leftHand, float rotX, float rotY, float rotZ, float x, float y, float z,
+        float scale) {
+        float side = leftHand ? -1.0F : 1.0F;
+        GL11.glTranslatef(side * x / 16.0F, y / 16.0F, z / 16.0F);
+        GL11.glRotatef(rotX, 1.0F, 0.0F, 0.0F);
+        GL11.glRotatef(side * rotY, 0.0F, 1.0F, 0.0F);
+        GL11.glRotatef(side * rotZ, 0.0F, 0.0F, 1.0F);
+        GL11.glScalef(scale, scale, scale);
+        GL11.glTranslatef(-0.5F, -0.5F, -0.5F);
+        GL11.glScalef(1.0F, -1.0F, -1.0F);
+    }
+
+    /** Backhand offsets the mirrored offhand by twice the depth of the arm pivot, which moves while attacking. */
+    private static float getOffhandDepthOffset(EntityPlayer player) {
+        Render render = RenderManager.instance.getEntityRenderObject(player);
+        return render instanceof RenderPlayer
+            ? ((RenderPlayer) render).modelBipedMain.bipedLeftArm.rotationPointZ * 2.0F / 16.0F
+            : 0.0F;
+    }
+
+    private void renderFirstPerson(ItemStack item, EntityPlayer player) {
+        // Backhand selects the offhand slot while it draws the offhand item.
+        boolean offhand = BackhandCompat.isUsingOffhand(player);
+        float tuck = offhand ? advanceTuck(player) : 0.0F;
+        if (tuck >= 0.999F) {
+            return;
         }
-        if (player instanceof ICombatPlayer && ((ICombatPlayer) player).getShieldCooldown() > 0) {
-            return false;
+        boolean blocking = ClientShieldRenderHandler.getRaisedShieldHand(player) == (offhand ? 2 : 1);
+        int key = (player != null ? player.getEntityId() : 0) * 2 + (offhand ? 1 : 0);
+        float block = advanceProgress(this.blockProgressByKey, key, blocking, 0.15F);
+
+        // Undo the scale and rotation of ItemRenderer to return to the arm transform, which equals the one of 26.4.
+        GL11.glScalef(1.0F / 0.4F, 1.0F / 0.4F, 1.0F / 0.4F);
+        GL11.glRotatef(-45.0F, 0.0F, 1.0F, 0.0F);
+        if (offhand) {
+            GL11.glScalef(-1.0F, 1.0F, 1.0F);
         }
-        if (isRemotePlayer(player)) {
-            int hand = ClientShieldTracker.getHand(player.getEntityId());
-            return (hand == 2 && isOffhand) || (hand == 1 && !isOffhand);
+        GL11.glTranslatef(0.0F, -tuck, 0.0F);
+        // firstperson_righthand and firstperson_lefthand of item/shield and item/shield_blocking
+        applyDisplay(
+            offhand,
+            0.0F,
+            180.0F,
+            lerp(5.0F, -5.0F, block),
+            offhand ? lerp(10.0F, 5.0F, block) : lerp(-10.0F, -15.0F, block),
+            offhand ? lerp(0.0F, 5.0F, block) : lerp(1.75F, 3.25F, block),
+            lerp(-10.0F, -11.0F, block),
+            1.25F);
+        this.renderShieldModel(item);
+    }
+
+    private void renderThirdPerson(ItemStack item, EntityPlayer player) {
+        boolean offhand = TwoHandedCompat.isOffhand(player, item);
+        if (offhand && advanceTuck(player) >= 0.999F) {
+            return;
         }
-        if (!player.isUsingItem()) {
-            return false;
+        // Undo the flat item transform of RenderPlayer and RenderBiped to return to the pivot of the arm.
+        GL11.glRotatef(-20.0F, 0.0F, 0.0F, 1.0F);
+        GL11.glRotatef(90.0F, 1.0F, 0.0F, 0.0F);
+        GL11.glRotatef(-60.0F, 0.0F, 0.0F, 1.0F);
+        GL11.glScalef(1.0F / 0.375F, 1.0F / 0.375F, 1.0F / 0.375F);
+        GL11.glTranslatef(-0.1875F, -0.625F, 0.125F);
+        if (offhand) {
+            GL11.glTranslatef(0.0F, 0.0F, getOffhandDepthOffset(player));
+            GL11.glScalef(-1.0F, 1.0F, 1.0F);
         }
-        ItemStack inUse = ItemUseAccess.getInUse(player);
-        if (inUse == null || !(inUse.getItem() instanceof ItemShield)) {
-            return false;
+
+        // 26.4 ItemInHandLayer
+        GL11.glRotatef(-90.0F, 1.0F, 0.0F, 0.0F);
+        GL11.glRotatef(180.0F, 0.0F, 1.0F, 0.0F);
+        GL11.glTranslatef((offhand ? -1.0F : 1.0F) / 16.0F, 2.0F / 16.0F, -10.0F / 16.0F);
+
+        // thirdperson_righthand and thirdperson_lefthand of item/shield_blocking and item/shield
+        if (ClientShieldRenderHandler.getRaisedShieldHand(player) == (offhand ? 2 : 1)) {
+            applyDisplay(
+                offhand,
+                45.0F,
+                155.0F,
+                0.0F,
+                offhand ? 11.51F : -3.49F,
+                offhand ? 7.0F : 11.0F,
+                offhand ? 2.5F : -2.0F,
+                1.0F);
+        } else {
+            applyDisplay(offhand, 0.0F, 90.0F, 0.0F, 10.0F, 6.0F, offhand ? 12.0F : -4.0F, 1.0F);
         }
-        if (inUse == item) {
-            return true;
-        }
-        ItemStack handStack = isOffhand ? BackhandCompat.getOffhandItem(player) : player.getHeldItem();
-        if (handStack == inUse) {
-            return true;
-        }
-        return handStack == item && handStack != null && ItemStack.areItemStacksEqual(handStack, inUse);
+        this.renderShieldModel(item);
     }
 
     private static float lerp(float a, float b, float t) {
@@ -428,86 +492,18 @@ public class ShieldItemRenderer implements IItemRenderer {
             GL11.glEnable(GL11.GL_BLEND);
             OpenGlHelper.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, 1, 0);
 
-            if (type == ItemRenderType.EQUIPPED_FIRST_PERSON) {
-                // Undo Forge EQUIPPED_BLOCK translation (-0.5, -0.5, -0.5) to reach exact hand pivot
+            if (type == ItemRenderType.EQUIPPED || type == ItemRenderType.EQUIPPED_FIRST_PERSON) {
+                // Backhand draws the offhand mirrored, with the opposite face winding.
+                GL11.glDisable(GL11.GL_CULL_FACE);
+                // Undo Forge EQUIPPED_BLOCK translation
                 GL11.glTranslatef(0.5F, 0.5F, 0.5F);
-
-                // Undo ItemRenderer's glRotatef(45.0F, 0.0F, 1.0F, 0.0F) immediately to restore camera-aligned axes
-                GL11.glRotatef(-45.0F, 0.0F, 1.0F, 0.0F);
-
-                EntityLivingBase entity = data.length > 1 && data[1] instanceof EntityLivingBase
-                    ? (EntityLivingBase) data[1]
-                    : Minecraft.getMinecraft().thePlayer;
-                EntityPlayer player = entity instanceof EntityPlayer ? (EntityPlayer) entity : null;
-                boolean isOffhand = player != null && TwoHandedCompat.isOffhand(player, item);
-                boolean isBlocking = isActivelyBlocking(player, item, isOffhand);
-                int key = (player != null ? player.getEntityId() : 0) * 16 + (isOffhand ? 8 : 0) + 2;
-                float block = advanceProgress(this.blockProgressByKey, key, isBlocking, 0.15F);
-
-                float tuck = 0.0F;
-                if (isOffhand && player != null) {
-                    ItemStack mainHand = TwoHandedCompat.getMainHandItem(player);
-                    boolean shouldTuck = TwoHandedCompat.shouldTuckAwayShield(player, mainHand);
-                    int tuckKey = player.getEntityId() * 2 + 1;
-                    tuck = advanceProgress(this.tuckProgressByKey, tuckKey, shouldTuck, 0.2F);
-                    if (tuck >= 0.999F) {
-                        return;
-                    }
-                }
-
-                float tx = lerp(-0.12F, -1.20F, block);
-                float ty = lerp(-0.55F, -0.22F, block) - 2.5F * tuck;
-                float tz = lerp(0.12F, 0.25F, block);
-                GL11.glTranslatef(tx, ty, tz);
-                GL11.glRotatef(lerp(2.0F, 0.0F, block), 1.0F, 0.0F, 0.0F);
-                GL11.glRotatef(lerp(4.0F, 0.0F, block), 0.0F, 1.0F, 0.0F);
-                GL11.glRotatef(lerp(184.0F, 177.0F, block), 0.0F, 0.0F, 1.0F);
-                float scale = lerp(2.4F, 2.5F, block);
-                GL11.glScalef(scale, scale, scale);
-
-                this.renderShieldModel(item);
-
-            } else if (type == ItemRenderType.EQUIPPED) {
-                // Undo Forge EQUIPPED_BLOCK translation (-0.5, -0.5, -0.5) to reach 2D item anchor
-                GL11.glTranslatef(0.5F, 0.5F, 0.5F);
-
-                // Undo RenderBiped flat 2D item rotations in exact reverse order
-                GL11.glRotatef(-20.0F, 0.0F, 0.0F, 1.0F);
-                GL11.glRotatef(90.0F, 1.0F, 0.0F, 0.0F);
-                GL11.glRotatef(-60.0F, 0.0F, 0.0F, 1.0F);
-
-                // Undo RenderBiped 0.375F scale factor
-                GL11.glScalef(1.0F / 0.375F, 1.0F / 0.375F, 1.0F / 0.375F);
-
-                // Undo RenderBiped flat 2D item translation to return to exact bipedRightArm forearm pivot
-                GL11.glTranslatef(-0.25F, -0.1875F, 0.1875F);
-
-                EntityLivingBase entity = data.length > 1 && data[1] instanceof EntityLivingBase
-                    ? (EntityLivingBase) data[1]
+                EntityPlayer player = data.length > 1 && data[1] instanceof EntityPlayer ? (EntityPlayer) data[1]
                     : null;
-                EntityPlayer player = entity instanceof EntityPlayer ? (EntityPlayer) entity : null;
-                boolean isOffhand = player != null && TwoHandedCompat.isOffhand(player, item);
-                if (player != null && isOffhand) {
-                    ItemStack main = TwoHandedCompat.getMainHandItem(player);
-                    boolean shouldTuck = TwoHandedCompat.shouldTuckAwayShield(player, main);
-                    int tuckKey = player.getEntityId() * 2 + 1;
-                    float tuck = advanceProgress(this.tuckProgressByKey, tuckKey, shouldTuck, 0.2F);
-                    if (tuck >= 0.999F) {
-                        return;
-                    }
+                if (type == ItemRenderType.EQUIPPED) {
+                    this.renderThirdPerson(item, player);
+                } else {
+                    this.renderFirstPerson(item, player);
                 }
-                boolean isBlocking = isActivelyBlocking(player, item, isOffhand);
-                int key = (player != null ? player.getEntityId() : 0) * 16 + (isOffhand ? 8 : 0) + 1;
-                float block = advanceProgress(this.blockProgressByKey, key, isBlocking, 0.15F);
-                float mirror = isOffhand ? -1.0F : 1.0F;
-
-                GL11.glTranslatef(lerp(-0.02F, 0.1F, block) * mirror, -0.05F, lerp(0.0F, -0.15F, block));
-                GL11.glRotatef(lerp(0.0F, 55.0F, block), 1.0F, 0.0F, 0.0F);
-                GL11.glRotatef(lerp(90.0F, 20.0F, block) * mirror, 0.0F, 1.0F, 0.0F);
-                GL11.glRotatef(lerp(0.0F, -20.0F, block) * mirror, 0.0F, 0.0F, 1.0F);
-
-                this.renderShieldModel(item);
-
             } else if (type == ItemRenderType.ENTITY) {
                 GL11.glTranslatef(0.0F, 0.35F, 0.0F);
                 GL11.glRotatef(180.0F, 0.0F, 0.0F, 1.0F);

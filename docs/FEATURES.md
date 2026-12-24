@@ -65,6 +65,10 @@ used and recorded in the relevant section.
   does not apply a hurt flash/sound for a blocked hit (26.4 behaviour).
 - A translucent cooldown overlay is drawn over shield slots in the hotbar and over the Backhand offhand slot.
 - Authentic 3D model, inventory sprite, smooth raise/lower animation, and blocking sounds.
+- The shield is held as in 26.4 in both hands, idle and raised, in first and third person: the renderer uses the
+  display transforms of the 26.4 `shield` and `shield_blocking` models, and the raised arm turns inwards and follows
+  the head like `HumanoidModel.poseBlockingArm`. The short raise and lower motion in first person is an addition,
+  26.4 switches the model at once.
 - Backhand support: the shield is placed in the offhand when Backhand is installed. The raised blocking hand is
   synchronized to tracking clients immediately, without waiting for the damage-blocking delay, and cleared on logout,
   death, respawn, and dimension change so other players see the shield pose correctly. Offhand use priority yields to context

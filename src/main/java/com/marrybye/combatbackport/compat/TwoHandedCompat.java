@@ -419,10 +419,8 @@ public class TwoHandedCompat {
             return null;
         }
         if (BackhandCompat.isUsingOffhand(player)) {
-            ItemStack main = BackhandCompat.getMainhandItem(player);
-            if (main != null) {
-                return main;
-            }
+            // An empty main hand must not fall back to the held item: it is the offhand one at this moment.
+            return BackhandCompat.getMainhandItem(player);
         }
         return player.getHeldItem();
     }
@@ -434,10 +432,6 @@ public class TwoHandedCompat {
         if (player == null || stack == null) {
             return false;
         }
-        ItemStack main = getMainHandItem(player);
-        if (main == stack) {
-            return false;
-        }
         ItemStack offhand = BackhandCompat.getOffhandItem(player);
         if (offhand == null) {
             return false;
@@ -445,7 +439,7 @@ public class TwoHandedCompat {
         if (offhand == stack) {
             return true;
         }
-        return ItemStack.areItemStacksEqual(offhand, stack);
+        return getMainHandItem(player) != stack && ItemStack.areItemStacksEqual(offhand, stack);
     }
 
     /**
